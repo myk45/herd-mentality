@@ -1,0 +1,48 @@
+#pragma once
+
+#include <glm/vec2.hpp>
+
+#include "game/Collision.h"
+#include "game/Events.h"
+
+namespace hm {
+
+/// What the player (or the autopilot) wants the dog to do this step, in world space.
+struct DogIntent {
+    glm::vec2 move{0.0f};  // desired direction, length <= 1
+    bool sprint = false;
+    bool sneak = false;
+    bool bark = false;
+};
+
+struct Dog {
+    glm::vec2 position{0.0f};
+    glm::vec2 velocity{0.0f};
+    float heading = 0.0f;
+    float stamina = 1.0f;
+    float barkCooldown = 0.0f;
+    float barkTimer = 0.0f;  // > 0 while the bark animation plays
+    float gaitPhase = 0.0f;
+    bool sprinting = false;
+    bool sneaking = false;
+    bool exhausted = false;  // must recover before sprinting again
+};
+
+namespace dog_tuning {
+inline constexpr float kRadius = 0.35f;
+inline constexpr float kWalkSpeed = 5.6f;
+inline constexpr float kSprintSpeed = 9.2f;
+inline constexpr float kSneakSpeed = 2.3f;
+inline constexpr float kAcceleration = 28.0f;
+inline constexpr float kStaminaDrain = 0.3f;
+inline constexpr float kStaminaRegen = 0.18f;
+inline constexpr float kRecoverThreshold = 0.35f;
+inline constexpr float kBarkCooldown = 1.1f;
+inline constexpr float kBarkRadius = 10.0f;
+inline constexpr float kStrideLength = 0.7f;
+}  // namespace dog_tuning
+
+/// Moves the dog. Returns true if it barked this step.
+bool updateDog(Dog& dog, const DogIntent& intent, const CollisionWorld& world, float dt, EventQueue& events);
+
+}  // namespace hm

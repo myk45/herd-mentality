@@ -1,0 +1,163 @@
+#include "game/Feedback.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "core/MathUtil.h"
+#include "game/Dog.h"
+
+namespace hm {
+
+Feedback::Feedback(AudioEngine& audio, ParticleSystem& particles, const Farm& farm)
+    : audio_(audio), particles_(particles), farm_(farm) {}
+
+void Feedback::burst(const glm::vec3& at, int count, const glm::vec4& color, float speed, float size, float life,
+                     float gravity, float upward) {
+    for (int i = 0; i < count; ++i) {
+        Particle p;
+        const glm::vec2 d = rng_.inDisc();
+        p.position = at;
+        p.velocity = glm::vec3(d.x * speed, upward * rng_.range(0.5f, 1.0f), d.y * speed);
+        p.color = color;
+        p.size = size * rng_.range(0.7f, 1.3f);
+        p.life = p.maxLife = life * rng_.range(0.7f, 1.2f);
+        p.gravity = gravity;
+        p.drag = 1.5f;
+        p.shrink = true;
+        particles_.emit(p);
+    }
+}
+
+void Feedback::barkRing(glm::vec2 at) {
+    constexpr int kCount = 40;
+    for (int i = 0; i < kCount; ++i) {
+        const float a = kTau * static_cast<float>(i) / kCount;
+        Particle p;
+        p.position = surface(at, 0.35f);
+        p.velocity = glm::vec3(std::cos(a), 0.0f, std::sin(a)) * 13.0f;
+        p.color = {1.0f, 0.95f, 0.8f, 0.55f};
+        p.size = 0.18f;
+        p.life = p.maxLife = 0.55f;
+        p.drag = 2.5f;
+        particles_.emit(p);
+    }
+}
+
+void Feedback::hearts(glm::vec2 at) {
+    for (int i = 0; i < 10; ++i) {
+        Particle p;
+        const glm::vec2 d = rng_.inDisc() * 0.5f;
+        p.position = surface(at + d, 1.0f);
+        p.velocity = glm::vec3(d.x, rng_.range(1.5f, 3.0f), d.y);
+        p.color = i % 3 == 0 ? glm::vec4(1.0f, 0.85f, 0.3f, 1.0f) : glm::vec4(1.0f, 0.4f, 0.55f, 1.0f);
+        p.size = rng_.range(0.1f, 0.18f);
+        p.life = p.maxLife = rng_.range(0.9f, 1.4f);
+        p.drag = 0.8f;
+        particles_.emit(p);
+    }
+}
+
+void Feedback::handle(const EventQueue& events, const GameSession& session) {
+    for (const GameEvent& e : events) {
+        switch (e.type) {
+            case GameEventType::Bark:
+                audio_.playAt(Sfx::Bark, surface(e.position), 1.0f, 0.06f);
+                barkRing(e.position);
+                break;
+            case GameEventType::AnimalPenned:
+                audio_.play(Sfx::Chime, 0.5f, 1.0f + 0.06f * static_cast<float>(session.combo() - 1));
+                audio_.playAt(traits(e.species).voice, surface(e.position), 0.7f);
+                hearts(e.position);
+                break;
+            case GameEventType::AnimalVocal:
+                audio_.playAt(traits(e.species).voice, surface(e.position), 0.55f);
+                break;
+            case GameEventType::AnimalSpooked:
+                if (e.species == Species::Chicken) {
+                    burst(surface(e.position, 0.3f), 4, {1.0f, 1.0f, 0.97f, 1.0f}, 1.5f, 0.06f, 1.2f, 2.0f, 2.0f);
+                }
+                if (spookVoiceCooldown_ <= 0.0f) {
+                    audio_.playAt(traits(e.species).voice, surface(e.position), 0.6f, 0.12f);
+                    spookVoiceCooldown_ = 0.25f;
+                }
+                break;
+            case GameEventType::FoxAppeared: audio_.playAt(Sfx::FoxYip, surface(e.position), 1.6f); break;
+            case GameEventType::FoxGrabbed:
+                audio_.playAt(Sfx::Squawk, surface(e.position), 1.2f);
+                burst(surface(e.position, 0.4f), 14, {1.0f, 1.0f, 0.97f, 1.0f}, 2.5f, 0.07f, 1.5f, 1.5f, 2.5f);
+                break;
+            case GameEventType::FoxScared:
+                audio_.playAt(Sfx::FoxYip, surface(e.position), 1.2f, 0.0f);
+                burst(surface(e.position, 0.2f), 10, {0.6f, 0.5f, 0.35f, 0.7f}, 2.0f, 0.15f, 0.8f, 0.0f, 0.5f);
+                break;
+            case GameEventType::FoxEscaped:
+            case GameEventType::AnimalLost: break;
+            case GameEventType::Thunder: audio_.play(Sfx::Thunder, 0.9f, rng_.range(0.85f, 1.1f)); break;
+            case GameEventType::DayStarted: audio_.play(Sfx::DayStart, 0.6f); break;
+            case GameEventType::AllPenned: break;
+            case GameEventType::DayEnded: audio_.play(e.value ? Sfx::DayWin : Sfx::DayLose, 0.7f); break;
+        }
+    }
+}
+
+void Feedback::spawnRain(float dt, float storm, const Camera& camera) {
+    if (storm <= 0.02f) return;
+    rainAccumulator_ += dt * storm * 2600.0f;
+    const glm::vec3 center = camera.position() + camera.forward() * 8.0f;
+    const glm::vec3 wind{3.5f, 0.0f, 1.5f};
+    while (rainAccumulator_ >= 1.0f) {
+        rainAccumulator_ -= 1.0f;
+        const glm::vec2 d = rng_.inDisc() * 26.0f;
+        const glm::vec2 xz{center.x + d.x, center.z + d.y};
+        const glm::vec2 fromCamera = xz - glm::vec2(camera.position().x, camera.position().z);
+        if (glm::dot(fromCamera, fromCamera) < 25.0f) continue;  // streaks right at the lens look huge
+        Particle p;
+        p.position = glm::vec3(xz.x, camera.position().y + rng_.range(6.0f, 14.0f), xz.y) - wind * 0.4f;
+        p.velocity = glm::vec3(wind.x, -24.0f, wind.z);
+        p.color = {0.75f, 0.8f, 0.92f, 0.35f};
+        p.size = 0.025f;
+        p.stretch = 12.0f;
+        p.life = p.maxLife = 1.5f;
+        p.fade = false;
+        p.groundY = farm_.terrain().height(xz);
+        particles_.emit(p);
+    }
+}
+
+void Feedback::spawnDust(float dt, const GameSession& session) {
+    dustAccumulator_ += dt * 30.0f;
+    if (dustAccumulator_ < 1.0f) return;
+    dustAccumulator_ = 0.0f;
+    const auto puff = [&](glm::vec2 at, float size) {
+        Particle p;
+        const glm::vec2 j = rng_.inDisc() * 0.2f;
+        p.position = surface(at + j, 0.08f);
+        p.velocity = glm::vec3(j.x, rng_.range(0.3f, 0.8f), j.y);
+        p.color = {0.7f, 0.6f, 0.45f, 0.35f};
+        p.size = size;
+        p.life = p.maxLife = 0.7f;
+        p.drag = 1.0f;
+        particles_.emit(p);
+    };
+    const Dog& dog = session.dog();
+    if (glm::length(dog.velocity) > dog_tuning::kWalkSpeed + 0.5f) puff(dog.position, 0.22f);
+    for (const Animal& a : session.animals()) {
+        if (a.state == AnimalState::Fleeing && glm::length(a.velocity) > traits(a.species).fleeSpeed * 0.7f &&
+            rng_.chance(0.25f)) {
+            puff(a.position, traits(a.species).radius * 0.5f);
+        }
+    }
+}
+
+void Feedback::update(float dt, const GameSession& session, const Camera& camera, bool inGame) {
+    spookVoiceCooldown_ = std::max(0.0f, spookVoiceCooldown_ - dt);
+    audio_.setListener(camera.position(), camera.right());
+    const float storm = session.storm();
+    audio_.setLoopVolume(Loop::Music, (inGame ? 0.32f : 0.45f) * (1.0f - 0.75f * storm));
+    audio_.setLoopVolume(Loop::Wind, 0.12f + 0.45f * storm);
+    audio_.setLoopVolume(Loop::Rain, storm * 0.7f);
+    spawnRain(dt, storm, camera);
+    spawnDust(dt, session);
+}
+
+}  // namespace hm
