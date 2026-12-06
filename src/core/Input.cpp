@@ -63,7 +63,7 @@ std::array<TouchButton, TouchLayout::kButtonCount> TouchLayout::buttons(float as
         {Action::Jump, {right(0.15f), 0.80f}, 0.095f, "JUMP"},
         {Action::Bark, {right(0.37f), 0.86f}, 0.08f, "BARK"},
         {Action::Sprint, {right(0.17f), 0.55f}, 0.07f, "RUN"},
-        {Action::Pause, {right(0.07f), 0.22f}, 0.045f, "II"},
+        {Action::Pause, {0.64f, 0.065f}, 0.05f, "II"},  // top bar, clear of the panels
     }};
 }
 

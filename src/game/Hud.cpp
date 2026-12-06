@@ -111,7 +111,8 @@ void Hud::drawClock(UiRenderer& ui, const GameSession& session) const {
 void Hud::drawCounters(UiRenderer& ui, const GameSession& session) const {
     const glm::vec2 screen = ui.screenSize();
     const float rowH = 30.0f;
-    const glm::vec2 pos{24.0f, screen.y - 24.0f - rowH * static_cast<float>(kSpeciesCount) - 44.0f};
+    const glm::vec2 pos = touch_ ? glm::vec2{24.0f, 108.0f}
+                                 : glm::vec2{24.0f, screen.y - 24.0f - rowH * static_cast<float>(kSpeciesCount) - 44.0f};
     frame(ui, pos, {250.0f, rowH * static_cast<float>(kSpeciesCount) + 44.0f}, kPanel);
     const int saved = session.savedCount();
     const int required = session.requiredCount();
@@ -145,8 +146,11 @@ void Hud::drawStamina(UiRenderer& ui, const GameSession& session) const {
 
 void Hud::drawMinimap(UiRenderer& ui, const GameSession& session, const Farm& farm, const Camera& camera) const {
     const glm::vec2 screen = ui.screenSize();
-    const float size = std::min(220.0f, screen.y * 0.26f);
-    const glm::vec2 origin{screen.x - size - 24.0f, screen.y - size - 24.0f};
+    // With touch controls the bottom corners belong to the thumbs, so the map moves up
+    // under the score panel.
+    const float size = touch_ ? std::min(170.0f, screen.y * 0.25f) : std::min(220.0f, screen.y * 0.26f);
+    const glm::vec2 origin = touch_ ? glm::vec2{screen.x - size - 28.0f, 112.0f}
+                                    : glm::vec2{screen.x - size - 24.0f, screen.y - size - 24.0f};
     const float half = farm.fieldHalfSize() + 2.0f;
     const auto toMap = [&](glm::vec2 p) { return origin + (p + half) / (2.0f * half) * size; };
 
@@ -254,7 +258,8 @@ void Hud::drawGame(UiRenderer& ui, const GameSession& session, const Farm& farm,
     ui.text({screen.x - 38.0f, 32.0f}, "SCORE", 1.8f, {1, 1, 1, 0.75f}, Align::Right);
     ui.text({screen.x - 38.0f, 54.0f}, std::format("{}", session.score()), 3.2f, kGold, Align::Right);
     if (session.combo() > 1) {
-        ui.text({screen.x - 134.0f, 108.0f}, std::format("COMBO x{}", session.combo()), 2.4f, kGold, Align::Center);
+        const glm::vec2 at = touch_ ? glm::vec2{screen.x * 0.5f, 52.0f} : glm::vec2{screen.x - 134.0f, 108.0f};
+        ui.text(at, std::format("COMBO x{}", session.combo()), 2.4f, kGold, Align::Center);
     }
     drawBanner(ui);
 }
