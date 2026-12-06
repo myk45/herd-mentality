@@ -258,11 +258,19 @@ void Hud::drawGame(UiRenderer& ui, const GameSession& session, const Farm& farm,
     drawBanner(ui);
 }
 
-void Hud::drawStats(UiRenderer& ui, const FrameStats& stats) const {
+void Hud::drawStats(UiRenderer& ui, const FrameStats& stats, bool detailed) const {
     const glm::vec2 screen = ui.screenSize();
-    const std::string line = std::format("{:.0f} FPS  {:.1f} ms  {} draws  {} inst  {} particles", stats.fps,
-                                         stats.frameMs, stats.drawCalls, stats.instances, stats.particles);
-    ui.text({screen.x * 0.5f, 8.0f}, line, 1.6f, {0.8f, 1.0f, 0.8f, 0.9f}, Align::Center);
+    const glm::vec4 color = stats.fps >= 55.0f   ? glm::vec4(0.6f, 1.0f, 0.6f, 0.95f)
+                            : stats.fps >= 30.0f ? glm::vec4(1.0f, 0.9f, 0.4f, 0.95f)
+                                                 : glm::vec4(1.0f, 0.4f, 0.35f, 0.95f);
+    const std::string fps = std::format("{:.0f} FPS", stats.fps);
+    const float w = ui.textWidth(fps, 2.4f);
+    ui.rect({screen.x * 0.5f - w * 0.5f - 10.0f, 6.0f}, {w + 20.0f, 30.0f}, {0.0f, 0.0f, 0.0f, 0.45f});
+    ui.text({screen.x * 0.5f, 10.0f}, fps, 2.4f, color, Align::Center);
+    if (!detailed) return;
+    const std::string line = std::format("{:.2f} ms  {} draws  {} instances  {} particles", stats.frameMs,
+                                         stats.drawCalls, stats.instances, stats.particles);
+    ui.text({screen.x * 0.5f, 42.0f}, line, 1.6f, {0.8f, 1.0f, 0.8f, 0.9f}, Align::Center);
 }
 
 void Hud::drawTitle(UiRenderer& ui, float time, int bestScore) const {
@@ -287,7 +295,7 @@ void Hud::drawTitle(UiRenderer& ui, float time, int bestScore) const {
         "CTRL ..................... sneak (animals stay calmer)",
         "SPACE .................... bark (scatters animals, scares the fox)",
         "MOUSE / Q E .............. orbit camera     WHEEL .. zoom",
-        "ESC ...................... pause     F11 .. fullscreen     F3 .. stats",
+        "ESC ...................... pause     F11 .. fullscreen     F3 .. detailed stats",
     };
     float ly = panel.y + 20.0f;
     for (const char* line : lines) {

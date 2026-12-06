@@ -126,7 +126,7 @@ void Game::pollEvents() {
 
 void Game::handleScreenInput() {
     if (input_->pressed(Action::ToggleFullscreen)) window_->toggleFullscreen();
-    if (input_->pressed(Action::ToggleStats)) showStats_ = !showStats_;
+    if (input_->pressed(Action::ToggleStats)) showStatsDetail_ = !showStatsDetail_;
     if (input_->pressed(Action::Screenshot)) screenshotRequested_ = true;
 
     switch (screen_) {
@@ -257,7 +257,7 @@ void Game::drawUi() {
             break;
         case Screen::DayResult: hud_.drawDayResult(*ui_, *session_, bestScore_, time_); break;
     }
-    if (showStats_ || options_.benchmarkSeconds > 0.0f) hud_.drawStats(*ui_, frameStats_);
+    hud_.drawStats(*ui_, frameStats_, showStatsDetail_ || options_.benchmarkSeconds > 0.0f);
 }
 
 void Game::recordFrame(float frameDt) {

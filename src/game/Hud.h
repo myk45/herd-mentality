@@ -32,7 +32,8 @@ public:
     void clearTransient();
 
     void drawGame(UiRenderer& ui, const GameSession& session, const Farm& farm, const Camera& camera) const;
-    void drawStats(UiRenderer& ui, const FrameStats& stats) const;
+    /// Always-on FPS counter; `detailed` adds frame time, draw calls and counts.
+    void drawStats(UiRenderer& ui, const FrameStats& stats, bool detailed) const;
     void drawTitle(UiRenderer& ui, float time, int bestScore) const;
     void drawPaused(UiRenderer& ui) const;
     void drawDayResult(UiRenderer& ui, const GameSession& session, int bestScore, float time) const;

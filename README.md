@@ -39,7 +39,7 @@ early earns a time bonus, and a perfect day earns a bonus too.
 | Bark (scatters animals, scares the fox) | Space | A |
 | Orbit camera / zoom | Mouse, Q / E / wheel | Right stick |
 | Pause | Esc | Back |
-| Fullscreen, stats overlay, screenshot | F11, F3, F12 | |
+| Fullscreen, detailed stats (FPS is always shown), screenshot | F11, F3, F12 | |
 
 ## Building
 

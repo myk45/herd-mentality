@@ -91,7 +91,7 @@ private:
 
     Screen screen_ = Screen::Title;
     bool running_ = true;
-    bool showStats_ = false;
+    bool showStatsDetail_ = false;  // F3
     bool barkQueued_ = false;
     float time_ = 0.0f;
     float attractTimer_ = 0.0f;
