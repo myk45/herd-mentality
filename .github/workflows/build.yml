@@ -15,3 +15,24 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build -j
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install NDK and CMake
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "cmake;3.22.1" > /dev/null
+      - name: Create a throwaway signing key
+        working-directory: android
+        run: keytool -genkeypair -keystore herd-release.keystore -storepass herdmentality -keypass herdmentality -alias herd -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Herd Mentality CI"
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew assembleRelease --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: herd-mentality-apk
+          path: android/app/build/outputs/apk/release/app-release.apk

@@ -67,10 +67,9 @@ void PostProcess::run(const PostInputs& in) {
     glDisable(GL_BLEND);
     glDepthMask(GL_FALSE);
 
-    static const std::string skip = std::getenv("HM_SKIP") ? std::getenv("HM_SKIP") : "";
     if (in.settings.rayTracing) {
-        if (skip.find("ao") == std::string::npos) runAmbientOcclusion(in);
-        if (skip.find("vol") == std::string::npos) runVolumetrics(in);
+        runAmbientOcclusion(in);
+        runVolumetrics(in);
     }
     if (in.settings.bloom) runBloom(in);
     runComposite(in);
