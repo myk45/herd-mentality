@@ -5,6 +5,7 @@
 #include <glm/glm.hpp>
 
 #include "game/Collision.h"
+#include "game/Theme.h"
 #include "gfx/Mesh.h"
 
 namespace hm {
@@ -16,6 +17,7 @@ struct GroundFeatures {
     float pathWidth = 1.6f;
     std::vector<Circle> mud;
     Circle pond{{0.0f, 0.0f}, 0.0f};
+    ThemePalette palette{};
 };
 
 /// Analytic heightfield shared by gameplay (placement) and rendering (mesh).

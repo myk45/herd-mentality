@@ -12,6 +12,7 @@
 #include "game/Collision.h"
 #include "game/Species.h"
 #include "game/Terrain.h"
+#include "game/Theme.h"
 
 namespace hm {
 
@@ -53,7 +54,11 @@ struct Prop {
 /// The farm: terrain, pens, fences, props and the collision world built from them.
 class Farm {
 public:
-    explicit Farm(std::uint64_t seed);
+    Farm(std::uint64_t seed, const Theme& theme);
+
+    const Theme& theme() const { return theme_; }
+    /// World positions of lantern flames (point lights at dusk and night).
+    const std::vector<glm::vec3>& lanternLights() const { return lanternLights_; }
 
     const Terrain& terrain() const { return *terrain_; }
     const CollisionWorld& collision() const { return collision_; }
@@ -81,12 +86,16 @@ public:
 
 private:
     void buildPens();
-    void buildFence(glm::vec2 a, glm::vec2 b);
+    void buildFence(glm::vec2 a, glm::vec2 b, bool jumpable);
+    void placeLanterns();
+    const char* pick(const std::vector<WeightedModel>& models, Random& rng) const;
     void buildPenFences(const Pen& pen);
     void scatterProps(Random& rng);
     bool blocksLayout(glm::vec2 p, float clearance) const;
 
+    const Theme& theme_;
     std::unique_ptr<Terrain> terrain_;
+    std::vector<glm::vec3> lanternLights_;
     CollisionWorld collision_;
     std::vector<Pen> pens_;
     std::vector<Segment> fences_;

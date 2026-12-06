@@ -23,6 +23,8 @@ struct Particle {
     float groundY = -1e9f;  // dies when it falls below this height
     bool fade = true;       // alpha fades with remaining life
     bool shrink = false;    // size shrinks with remaining life
+    float glow = 0.0f;      // >0: emissive (ignores scene light), blooms
+    float flicker = 0.0f;   // >0: brightness pulses at this rate (fireflies)
 };
 
 /// CPU-simulated particles drawn as one instanced draw call.
@@ -44,6 +46,7 @@ private:
         glm::vec4 posSize;
         glm::vec4 color;
         glm::vec4 stretch;
+        glm::vec4 extra;
     };
 
     std::size_t capacity_;

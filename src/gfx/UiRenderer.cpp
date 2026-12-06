@@ -1,5 +1,6 @@
 #include "gfx/UiRenderer.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 
@@ -26,8 +27,9 @@ UiRenderer::~UiRenderer() {
     glDeleteVertexArrays(1, &vao_);
 }
 
-void UiRenderer::begin(glm::ivec2 screenSize) {
-    screen_ = glm::vec2(screenSize);
+void UiRenderer::begin(glm::ivec2 screenSize, float scale) {
+    screen_ = glm::vec2(screenSize) / std::max(scale, 0.1f);
+    glViewport(0, 0, screenSize.x, screenSize.y);
     vertices_.clear();
 }
 

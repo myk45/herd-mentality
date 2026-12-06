@@ -19,7 +19,7 @@ void printUsage() {
         "  --width N --height N     window size (default 1600x900)\n"
         "  --fullscreen             start fullscreen\n"
         "  --no-vsync               uncap the frame rate\n"
-        "  --msaa N                 multisample count (default 4, 0 disables)\n"
+        "  --msaa N                 multisample count (default 0; FXAA is used)\n"
         "  --mute                   no audio\n"
         "  --day N                  start on day N (skips the title)\n"
         "  --skip-title             start playing immediately\n"
@@ -29,7 +29,11 @@ void printUsage() {
         "  --benchmark SECONDS      run the autopilot uncapped and report FPS\n"
         "  --screenshot FILE        save a PNG after --screenshot-delay seconds and exit\n"
         "  --screenshot-delay S     (default 4)\n"
-        "  --time-scale S           simulation speed multiplier (testing)\n");
+        "  --time-scale S           simulation speed multiplier (testing)\n"
+        "  --theme NAME             classic | indian | french | japanese\n"
+        "  --night                  moonlit night mode\n"
+        "  --fast                   fast graphics (no ray-marched effects)\n"
+        "  --ui-scale S             UI scale (default: automatic)\n");
 }
 
 hm::GameOptions parseArgs(int argc, char** argv) {
@@ -58,6 +62,16 @@ hm::GameOptions parseArgs(int argc, char** argv) {
         else if (arg == "--screenshot") o.screenshotPath = next();
         else if (arg == "--time-scale") o.timeScale = std::max(0.1f, static_cast<float>(std::atof(next())));
         else if (arg == "--screenshot-delay") o.screenshotDelay = static_cast<float>(std::atof(next()));
+        else if (arg == "--theme") {
+            const std::string_view t = next();
+            o.theme = t == "indian" ? hm::ThemeId::Indian
+                      : t == "french" ? hm::ThemeId::French
+                      : t == "japanese" ? hm::ThemeId::Japanese
+                                        : hm::ThemeId::Classic;
+        }
+        else if (arg == "--night") o.night = true;
+        else if (arg == "--fast") o.rayTracing = false;
+        else if (arg == "--ui-scale") o.uiScale = static_cast<float>(std::atof(next()));
         else if (arg == "--help" || arg == "-h") { printUsage(); std::exit(0); }
         else { hm::log::warn("unknown option {}", arg); }
     }
@@ -70,7 +84,7 @@ int main(int argc, char** argv) {
     try {
         const hm::GameOptions options = parseArgs(argc, argv);
         if (SDL_Init(0) != 0) throw std::runtime_error(SDL_GetError());
-        hm::Paths::init(argc > 0 ? argv[0] : nullptr);
+        hm::Assets::init();
         int code = 0;
         {
             hm::Game game(options);

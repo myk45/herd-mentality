@@ -1,19 +1,24 @@
 #pragma once
 
-#include <filesystem>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace hm {
 
-/// Locates the asset directory: $HM_ASSET_DIR, then ./assets next to the executable,
-/// then the source tree the binary was built from.
-class Paths {
+/// Asset access that works both on disk (desktop) and inside the APK (Android):
+/// every read goes through SDL_RWops with a path relative to the asset root.
+class Assets {
 public:
-    static void init(const char* argv0);
-    static const std::filesystem::path& assetRoot();
-    static std::filesystem::path asset(const std::string& relative) { return assetRoot() / relative; }
-};
+    /// Desktop: finds the asset directory ($HM_ASSET_DIR, next to the executable, then the
+    /// source tree). Android: assets are packaged in the APK and need no root.
+    static void init();
+    static std::string resolve(const std::string& relative);
+    static std::vector<std::uint8_t> readBytes(const std::string& relative);
+    static std::string readText(const std::string& relative);
 
-std::string readTextFile(const std::filesystem::path& path);
+private:
+    static std::string root_;
+};
 
 }  // namespace hm

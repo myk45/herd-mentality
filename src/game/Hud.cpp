@@ -137,7 +137,8 @@ void Hud::drawStamina(UiRenderer& ui, const GameSession& session) const {
     ui.text(pos + glm::vec2(0.0f, -20.0f), "STAMINA", 1.6f, {1, 1, 1, 0.8f});
     bar(ui, pos, {w, 10.0f}, dog.stamina, dog.exhausted ? kRed : glm::vec4(0.45f, 0.85f, 1.0f, 1.0f));
     const float barkReady = 1.0f - dog.barkCooldown / dog_tuning::kBarkCooldown;
-    ui.text(pos + glm::vec2(0.0f, 22.0f), barkReady >= 1.0f ? "BARK READY [SPACE]" : "BARK", 1.6f,
+    const char* ready = touch_ ? "BARK READY" : "BARK READY [F / CLICK]";
+    ui.text(pos + glm::vec2(0.0f, 22.0f), barkReady >= 1.0f ? ready : "BARK", 1.6f,
             barkReady >= 1.0f ? kGold : glm::vec4(1, 1, 1, 0.6f));
     bar(ui, pos + glm::vec2(0.0f, 42.0f), {w, 5.0f}, barkReady, kGold);
 }
@@ -273,49 +274,121 @@ void Hud::drawStats(UiRenderer& ui, const FrameStats& stats, bool detailed) cons
     ui.text({screen.x * 0.5f, 42.0f}, line, 1.6f, {0.8f, 1.0f, 0.8f, 0.9f}, Align::Center);
 }
 
-void Hud::drawTitle(UiRenderer& ui, float time, int bestScore) const {
+MenuLayout Hud::menuLayout(glm::vec2 screen) {
+    MenuLayout layout;
+    const float w = 560.0f, rowH = 52.0f;
+    const float x = screen.x * 0.5f - w * 0.5f;
+    const float y0 = std::max(screen.y * 0.18f + 130.0f, screen.y * 0.5f - 2.0f * rowH - 10.0f);
+    for (int i = 0; i < MenuState::RowCount; ++i) {
+        const float y = y0 + static_cast<float>(i) * (rowH + 8.0f) + (i == MenuState::Start ? 14.0f : 0.0f);
+        const auto r = static_cast<std::size_t>(i);
+        layout.rows[r] = {{x, y}, {w, rowH}};
+        layout.left[r] = {{x + 200.0f, y}, {60.0f, rowH}};
+        layout.right[r] = {{x + w - 60.0f, y}, {60.0f, rowH}};
+    }
+    return layout;
+}
+
+std::array<UiRect, 2> Hud::pauseButtons(glm::vec2 screen) {
+    const glm::vec2 size{260.0f, 64.0f};
+    const float y = screen.y * 0.5f + 20.0f;
+    return {{{{screen.x * 0.5f - size.x - 20.0f, y}, size}, {{screen.x * 0.5f + 20.0f, y}, size}}};
+}
+
+void Hud::drawTitle(UiRenderer& ui, float time, int bestScore, const MenuState& menu, bool touch) const {
     const glm::vec2 screen = ui.screenSize();
     ui.rect({0.0f, 0.0f}, screen, {0.0f, 0.0f, 0.0f, 0.18f});
     const float cx = screen.x * 0.5f;
-    const float y = screen.y * 0.18f;
+    const float y = screen.y * 0.12f;
     const float wobble = std::sin(time * 1.5f) * 4.0f;
     ui.text({cx, y + wobble}, "HERD MENTALITY", 10.0f, kGold, Align::Center);
-    ui.text({cx, y + 100.0f}, "A corgi's race against the storm", 3.0f, kWhite, Align::Center);
+    ui.text({cx, y + 96.0f}, theme(menu.theme).tagline, 2.6f, kWhite, Align::Center);
 
-    const float panelW = 640.0f;
-    const glm::vec2 panel{cx - panelW * 0.5f, y + 160.0f};
-    frame(ui, panel, {panelW, 300.0f}, {0.05f, 0.05f, 0.04f, 0.6f});
-    const char* lines[] = {
-        "Herd every animal into its matching pen before the storm hits.",
-        "Sheep flock together. Pigs wander. Cows are stubborn. Chickens panic!",
-        "Watch out for the fox -- it comes for your chickens.",
-        "",
-        "WASD / LEFT STICK ........ run",
-        "SHIFT .................... sprint (uses stamina)",
-        "CTRL ..................... sneak (animals stay calmer)",
-        "SPACE .................... bark (scatters animals, scares the fox)",
-        "MOUSE / Q E .............. orbit camera     WHEEL .. zoom",
-        "ESC ...................... pause     F11 .. fullscreen     F3 .. detailed stats",
-    };
-    float ly = panel.y + 20.0f;
-    for (const char* line : lines) {
-        ui.text({panel.x + 26.0f, ly}, line, 2.0f, kWhite);
-        ly += 26.0f;
+    const MenuLayout layout = menuLayout(screen);
+    const std::array<std::string, 3> labels = {"VILLAGE", "TIME", "GRAPHICS"};
+    const std::array<std::string, 3> values = {theme(menu.theme).name, menu.night ? "MOONLIT NIGHT" : "SUNNY DAY",
+                                               menu.rayTracing ? "RAY-TRACED" : "FAST"};
+    for (int i = 0; i < MenuState::RowCount; ++i) {
+        const auto r = static_cast<std::size_t>(i);
+        const UiRect& row = layout.rows[r];
+        const bool selected = menu.row == i;
+        if (i == MenuState::Start) {
+            const float pulse = 0.75f + 0.25f * std::sin(time * 4.0f);
+            frame(ui, row.pos, row.size, selected ? glm::vec4(0.75f, 0.5f, 0.1f, 0.85f) : glm::vec4(0.1f, 0.08f, 0.05f, 0.7f));
+            ui.text(row.pos + glm::vec2(row.size.x * 0.5f, 12.0f), touch ? "TAP TO START" : "START  [ENTER]", 3.4f,
+                    {1.0f, 1.0f, 1.0f, selected ? pulse : 0.85f}, Align::Center);
+            continue;
+        }
+        frame(ui, row.pos, row.size, selected ? glm::vec4(0.25f, 0.2f, 0.1f, 0.8f) : kPanel);
+        ui.text(row.pos + glm::vec2(18.0f, 16.0f), labels[r], 2.4f, selected ? kGold : glm::vec4(1, 1, 1, 0.75f));
+        ui.text(layout.left[r].pos + glm::vec2(30.0f, 12.0f), "<", 3.2f, kGold, Align::Center);
+        ui.text(layout.right[r].pos + glm::vec2(30.0f, 12.0f), ">", 3.2f, kGold, Align::Center);
+        const float valueCenter = (layout.left[r].pos.x + 60.0f + layout.right[r].pos.x) * 0.5f;
+        ui.text({valueCenter, row.pos.y + 15.0f}, values[r], 2.6f, kWhite, Align::Center);
     }
-    const float pulse = 0.6f + 0.4f * std::sin(time * 4.0f);
-    ui.text({cx, panel.y + 330.0f}, "PRESS ENTER TO START", 3.5f, {1.0f, 1.0f, 1.0f, pulse}, Align::Center);
-    if (bestScore > 0) ui.text({cx, panel.y + 380.0f}, std::format("BEST SCORE {}", bestScore), 2.4f, kGold, Align::Center);
+
+    const UiRect& last = layout.rows[MenuState::Start];
+    ui.rect({cx - 470.0f, last.pos.y + last.size.y + 12.0f}, {940.0f, bestScore > 0 ? 92.0f : 62.0f},
+            {0.0f, 0.0f, 0.0f, 0.45f});
+    const char* help = touch ? "Left: move   Drag right: camera   JUMP / BARK / RUN buttons"
+                             : "WASD run  SHIFT sprint  CTRL sneak  SPACE jump  F / CLICK bark  MOUSE camera  F4 RT";
+    ui.text({cx, last.pos.y + last.size.y + 22.0f}, help, 1.8f, {1, 1, 1, 0.85f}, Align::Center);
+    ui.text({cx, last.pos.y + last.size.y + 46.0f},
+            "Herd every animal into its pen before the storm. Hop the pen fences. Beware the fox!", 1.8f,
+            {1, 1, 1, 0.7f}, Align::Center);
+    if (bestScore > 0) {
+        ui.text({cx, last.pos.y + last.size.y + 74.0f}, std::format("BEST SCORE {}", bestScore), 2.4f, kGold,
+                Align::Center);
+    }
 }
 
-void Hud::drawPaused(UiRenderer& ui) const {
+void Hud::drawPaused(UiRenderer& ui, bool touch) const {
     const glm::vec2 screen = ui.screenSize();
     ui.rect({0.0f, 0.0f}, screen, {0.0f, 0.0f, 0.0f, 0.5f});
-    ui.text(screen * 0.5f - glm::vec2(0.0f, 60.0f), "PAUSED", 8.0f, kWhite, Align::Center);
-    ui.text(screen * 0.5f + glm::vec2(0.0f, 30.0f), "ESC - resume      ENTER - quit to title", 2.5f, kWhite,
-            Align::Center);
+    ui.text(screen * 0.5f - glm::vec2(0.0f, 90.0f), "PAUSED", 8.0f, kWhite, Align::Center);
+    const auto buttons = pauseButtons(screen);
+    const char* labels[2] = {touch ? "RESUME" : "RESUME [ESC]", touch ? "QUIT" : "QUIT [ENTER]"};
+    for (int i = 0; i < 2; ++i) {
+        const UiRect& b = buttons[static_cast<std::size_t>(i)];
+        frame(ui, b.pos, b.size, {0.12f, 0.1f, 0.07f, 0.85f});
+        ui.text(b.pos + glm::vec2(b.size.x * 0.5f, 20.0f), labels[i], 2.6f, i == 0 ? kGold : kWhite, Align::Center);
+    }
 }
 
-void Hud::drawDayResult(UiRenderer& ui, const GameSession& session, int bestScore, float time) const {
+void Hud::drawTouchControls(UiRenderer& ui, const Input& input) const {
+    const glm::vec2 screen = ui.screenSize();
+    const float stickR = TouchLayout::kStickRadius * screen.y;
+    const auto circle = [&](glm::vec2 c, float r, const glm::vec4& color) {
+        // Approximate a disc with stacked rects (the UI has no circle primitive).
+        const int slices = 12;
+        for (int i = 0; i < slices; ++i) {
+            const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(slices) * 2.0f - 1.0f;
+            const float half = std::sqrt(std::max(0.0f, 1.0f - t * t)) * r;
+            ui.rect({c.x - half, c.y + t * r - r / static_cast<float>(slices)}, {half * 2.0f, 2.0f * r / static_cast<float>(slices) + 0.5f},
+                    color);
+        }
+    };
+    if (input.stickActive()) {
+        const glm::vec2 origin = input.stickOrigin() * screen;
+        circle(origin, stickR, {1.0f, 1.0f, 1.0f, 0.12f});
+        circle(origin + input.stickVector() * stickR, stickR * 0.45f, {1.0f, 1.0f, 1.0f, 0.35f});
+    } else {
+        const glm::vec2 hint{screen.y * 0.22f, screen.y * 0.72f};
+        circle(hint, stickR, {1.0f, 1.0f, 1.0f, 0.06f});
+        ui.text(hint + glm::vec2(0.0f, -8.0f), "MOVE", 2.0f, {1, 1, 1, 0.35f}, Align::Center, false);
+    }
+    const auto buttons = TouchLayout::buttons(screen.x / screen.y);
+    for (int i = 0; i < TouchLayout::kButtonCount; ++i) {
+        const TouchButton& b = buttons[static_cast<std::size_t>(i)];
+        const glm::vec2 c = b.center * screen;
+        const float r = b.radius * screen.y;
+        const bool held = input.touchButtonHeld(i);
+        circle(c, r, held ? glm::vec4(1.0f, 0.8f, 0.3f, 0.45f) : glm::vec4(0.0f, 0.0f, 0.0f, 0.3f));
+        ui.text(c + glm::vec2(0.0f, -8.0f), b.label, r > 50.0f ? 2.4f : 2.0f, {1, 1, 1, 0.9f}, Align::Center);
+    }
+}
+
+void Hud::drawDayResult(UiRenderer& ui, const GameSession& session, int bestScore, float time, bool touch) const {
     const DayResult& r = session.result();
     const glm::vec2 screen = ui.screenSize();
     ui.rect({0.0f, 0.0f}, screen, {0.0f, 0.0f, 0.0f, 0.45f});
@@ -350,7 +423,8 @@ void Hud::drawDayResult(UiRenderer& ui, const GameSession& session, int bestScor
     line("Total score", std::format("{}", session.score()), kGold);
 
     const float pulse = 0.6f + 0.4f * std::sin(time * 4.0f);
-    const char* prompt = r.passed ? "ENTER - next day" : "ENTER - back to title";
+    const char* prompt = r.passed ? (touch ? "TAP - next day" : "ENTER - next day")
+                                  : (touch ? "TAP - back to title" : "ENTER - back to title");
     ui.text({cx, pos.y + h - 44.0f}, prompt, 2.8f, {1, 1, 1, pulse}, Align::Center);
     if (!r.passed) {
         ui.text({cx, pos.y + h + 16.0f},

@@ -1,5 +1,7 @@
 #include "gfx/GL.h"
 
+#if !defined(HM_GLES)
+
 #include "core/Log.h"
 
 #define HM_GL_DEFINE(type, name) type hm_##name = nullptr;
@@ -22,3 +24,5 @@ bool load(ProcLoader loader) {
 }
 
 }  // namespace hm::gl
+
+#endif  // !HM_GLES

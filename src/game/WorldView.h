@@ -18,9 +18,10 @@ namespace hm {
 /// is uploaded once, creatures are posed and submitted every frame.
 class WorldView {
 public:
-    WorldView(Renderer& renderer, ModelLibrary& models, const Farm& farm);
+    WorldView(Renderer& renderer, ModelLibrary& models, const Farm& farm, float grassDensity);
 
-    void submit(const GameSession& session, float time, float storm);
+    /// `lightLevel` 0..~3 scales lantern glow (matches Environment::emissive).
+    void submit(const GameSession& session, float time, float storm, float lightLevel, bool nightMode);
 
 private:
     struct CreatureAsset {
@@ -46,7 +47,8 @@ private:
     std::array<CreatureAsset, kSpeciesCount> species_;
     CreatureAsset dog_;
     CreatureAsset fox_;
-    CreatureAsset windmill_;
+    CreatureAsset landmark_;
+    float grassDensity_ = 1.0f;
     std::unique_ptr<Mesh> terrainMesh_;
     std::unique_ptr<Mesh> waterMesh_;
     std::vector<glm::mat4> pose_;

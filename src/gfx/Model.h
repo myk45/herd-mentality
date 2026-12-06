@@ -1,6 +1,6 @@
 #pragma once
 
-#include <filesystem>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -23,7 +23,8 @@ struct ModelPart {
 /// A multi-part asset loaded from a glTF binary exported by assets/blender/build_assets.py.
 class Model {
 public:
-    static std::unique_ptr<Model> loadGltf(const std::filesystem::path& path);
+    /// Parses a binary glTF (.glb) held in memory; `label` is used in error messages.
+    static std::unique_ptr<Model> loadGlb(const std::vector<std::uint8_t>& bytes, const std::string& label);
 
     const std::vector<ModelPart>& parts() const { return parts_; }
     /// Index of the part with this exact name, or -1.

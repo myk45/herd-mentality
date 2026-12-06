@@ -6,6 +6,7 @@ layout(location = 1) in vec3 a_normal;
 layout(location = 2) in vec3 a_color;
 layout(location = 3) in mat4 a_model;
 layout(location = 7) in vec4 a_tint;
+layout(location = 8) in float a_emissive;
 
 uniform mat4 u_viewProj;
 uniform mat4 u_lightViewProj;
@@ -17,6 +18,7 @@ out vec3 v_normal;
 out vec3 v_color;
 out vec4 v_tint;
 out vec4 v_lightPos;
+out float v_emissive;
 
 void main() {
     vec3 p = a_position;
@@ -33,6 +35,7 @@ void main() {
     v_normal = mat3(a_model) * a_normal;
     v_color = a_color;
     v_tint = a_tint;
+    v_emissive = a_emissive;
     v_lightPos = u_lightViewProj * world;
     gl_Position = u_viewProj * world;
 }

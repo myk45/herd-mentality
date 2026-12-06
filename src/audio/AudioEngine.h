@@ -30,6 +30,10 @@ public:
     void playAt(Sfx sfx, const glm::vec3& position, float volume = 1.0f, float pitchJitter = 0.08f);
     void setLoopVolume(Loop loop, float volume);
     void setMasterVolume(float volume) { master_.store(volume); }
+    /// Swaps the music loop to a regional style (synthesized on first use, then cached).
+    void setMusicStyle(MusicStyle style);
+    /// Stops/starts the device (Android backgrounding).
+    void setPaused(bool paused);
 
 private:
     struct Voice {
@@ -51,6 +55,8 @@ private:
     void startVoice(Sfx sfx, float gainL, float gainR, float rate);
 
     std::uint32_t device_ = 0;
+    std::array<std::vector<float>, 4> musicCache_;
+    int musicStyle_ = -1;
     std::array<std::vector<float>, static_cast<std::size_t>(Sfx::Count)> sfx_;
     std::array<LoopState, static_cast<std::size_t>(Loop::Count)> loops_;
     std::array<Voice, 32> voices_;

@@ -55,7 +55,8 @@ void FoxBrain::moveToward(Fox& fox, glm::vec2 target, float speed, const Dog& do
     }
     fox.velocity += clampLength(dir * speed - fox.velocity, 30.0f * dt);
     const glm::vec2 previous = fox.position;
-    fox.position = farm.collision().resolve(fox.position + fox.velocity * dt, kRadius, /*includeSegments=*/false);
+    fox.position = farm.collision().resolve(fox.position + fox.velocity * dt, kRadius,
+                                                CollisionWorld::Fences::None);
     fox.velocity = (fox.position - previous) / dt;
     const float s = glm::length(fox.velocity);
     if (s > 0.2f) fox.heading = approachAngle(fox.heading, headingOf(fox.velocity), 12.0f * dt);

@@ -29,10 +29,11 @@ std::uint32_t flagsFor(PropStyle style) {
 
 }  // namespace
 
-WorldView::WorldView(Renderer& renderer, ModelLibrary& models, const Farm& farm)
-    : renderer_(renderer), models_(models), farm_(farm) {
+WorldView::WorldView(Renderer& renderer, ModelLibrary& models, const Farm& farm, float grassDensity)
+    : renderer_(renderer), models_(models), farm_(farm), grassDensity_(grassDensity) {
     for (std::size_t i = 0; i < kSpeciesCount; ++i) {
-        const Model& m = models_.get(traits(static_cast<Species>(i)).model);
+        const auto s = static_cast<Species>(i);
+        const Model& m = models_.get(s == Species::Cow ? farm_.theme().cow : traits(s).model);
         species_[i] = {&m, Rig::fromModel(m)};
     }
     const auto load = [&](const char* name) {
@@ -41,7 +42,7 @@ WorldView::WorldView(Renderer& renderer, ModelLibrary& models, const Farm& farm)
     };
     dog_ = load("dog");
     fox_ = load("fox");
-    windmill_ = load("windmill");
+    landmark_ = load(farm_.theme().landmark);
     buildStaticScene();
 }
 
@@ -57,7 +58,7 @@ void WorldView::buildStaticScene() {
 }
 
 void WorldView::addFences() {
-    const Model& fence = models_.get("fence");
+    const Model& fence = models_.get(farm_.theme().fence);
     const Terrain& terrain = farm_.terrain();
     std::vector<glm::mat4> worlds;
     for (const Segment& s : farm_.fences()) {
@@ -85,7 +86,10 @@ void WorldView::addProps() {
     };
     std::map<std::pair<std::string, PropStyle>, Group> groups;
     const Terrain& terrain = farm_.terrain();
+    std::size_t grassIndex = 0;
+    const auto keepEvery = static_cast<std::size_t>(std::max(1.0f, std::round(1.0f / std::max(grassDensity_, 0.05f))));
     for (const Prop& prop : farm_.props()) {
+        if (prop.style == PropStyle::Grass && (grassIndex++ % keepEvery) != 0) continue;
         const float sink = prop.style == PropStyle::Foliage ? 0.15f * prop.scale : 0.02f;
         Group& g = groups[{prop.model, prop.style}];
         g.worlds.push_back(placement(terrain.surface(prop.position, -sink), prop.heading, prop.scale));
@@ -162,7 +166,15 @@ void WorldView::submitDog(const Dog& dog, float time) {
     p.headPitch = -0.45f * barkLift + (dog.sneaking ? 0.25f : 0.0f);
     p.tailAngle = std::sin(time * (speed > 0.5f ? 14.0f : 20.0f)) * 0.6f;
     p.tailLift = 0.3f;
-    const float bob = std::abs(std::sin(dog.gaitPhase)) * 0.07f * p.stride + barkLift * 0.05f;
+    float bob = std::abs(std::sin(dog.gaitPhase)) * 0.07f * p.stride + barkLift * 0.05f;
+    if (dog.airborne()) {
+        // Tuck the legs forward/back like a leaping corgi and stretch the tail out.
+        p.gaitPhase = kPi * 0.5f;
+        p.stride = 1.1f;
+        p.tailLift = 0.7f;
+        p.headPitch = -0.25f;
+        bob = dog.height;
+    }
     submitCreature(dog_, dog.position, dog.heading, bob - (dog.sneaking ? 0.06f : 0.0f), p);
 }
 
@@ -221,19 +233,44 @@ void WorldView::submitFox(const Fox& fox) {
     submitCreature(fox_, fox.position, fox.heading, bob, p);
 }
 
-void WorldView::submit(const GameSession& session, float time, float storm) {
+void WorldView::submit(const GameSession& session, float time, float storm, float lightLevel, bool nightMode) {
     submitDog(session.dog(), time);
     for (const Animal& a : session.animals()) submitAnimal(a, time);
     submitFox(session.fox());
 
-    // Windmill sails spin faster as the storm builds.
-    const glm::vec2 wm = farm_.windmillPosition();
-    PoseParams sails;
-    sails.bladeAngle = time * (0.6f + 2.5f * storm);
-    buildPose(windmill_.rig, windmill_.model->parts().size(), sails, pose_);
-    const glm::mat4 world = placement(farm_.terrain().surface(wm, -0.1f), 0.0f);
-    const ModelPart& blades = windmill_.model->parts()[static_cast<std::size_t>(windmill_.rig.blades)];
-    renderer_.submit(blades.mesh, world * blades.bind * pose_[static_cast<std::size_t>(windmill_.rig.blades)]);
+    // The landmark's moving part (windmill sails, well pulley) spins faster in the storm.
+    if (landmark_.rig.blades >= 0) {
+        const glm::vec2 wm = farm_.windmillPosition();
+        PoseParams sails;
+        sails.bladeAngle = time * farm_.theme().landmarkSpin * (1.0f + 4.0f * storm);
+        buildPose(landmark_.rig, landmark_.model->parts().size(), sails, pose_);
+        const glm::mat4 world = placement(farm_.terrain().surface(wm, -0.1f), 0.0f);
+        const auto bladeIndex = static_cast<std::size_t>(landmark_.rig.blades);
+        const ModelPart& blades = landmark_.model->parts()[bladeIndex];
+        renderer_.submit(blades.mesh, world * blades.bind * pose_[bladeIndex]);
+    }
+
+    // Lantern flames become point lights once they glow; they flicker gently.
+    if (lightLevel > 0.05f) {
+        const float strength = lightLevel / 3.0f;
+        int i = 0;
+        for (const glm::vec3& p : farm_.lanternLights()) {
+            const float flicker = 0.9f + 0.1f * std::sin(time * 9.0f + static_cast<float>(i) * 1.7f) *
+                                             std::sin(time * 5.3f + static_cast<float>(i));
+            renderer_.addLight({p, 9.0f, farm_.theme().lanternColor * strength * flicker});
+            ++i;
+        }
+    }
+    // At night Biscuit's collar lamp lights the way.
+    if (nightMode) {
+        const Dog& dog = session.dog();
+        renderer_.addLight({farm_.terrain().surface(dog.position, 1.3f + dog.height), 8.0f,
+                            glm::vec3(1.0f, 0.85f, 0.6f) * 1.1f});
+        const Fox& fox = session.fox();
+        if (fox.visible()) {  // the fox's eyes glint
+            renderer_.addLight({farm_.terrain().surface(fox.position, 0.8f), 2.5f, glm::vec3(1.2f, 0.9f, 0.3f)});
+        }
+    }
 
     // Miniature animals spinning above each pen's sign post.
     for (std::size_t i = 0; i < signPositions_.size() && i < kSpeciesCount; ++i) {

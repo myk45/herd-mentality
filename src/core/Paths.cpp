@@ -1,52 +1,59 @@
 #include "core/Paths.h"
 
 #include <cstdlib>
-#include <fstream>
-#include <sstream>
+#include <filesystem>
 #include <stdexcept>
-#include <vector>
 
 #include <SDL.h>
 
 #include "core/Log.h"
+#include "core/Platform.h"
 
 namespace hm {
-namespace {
-std::filesystem::path g_assetRoot;
 
-bool looksLikeAssetRoot(const std::filesystem::path& p) {
-    std::error_code ec;
-    return std::filesystem::is_directory(p / "models", ec) && std::filesystem::is_directory(p / "shaders", ec);
-}
-}  // namespace
+std::string Assets::root_;
 
-void Paths::init(const char* /*argv0*/) {
-    std::vector<std::filesystem::path> candidates;
+void Assets::init() {
+#if defined(HM_PLATFORM_ANDROID)
+    root_.clear();  // SDL_RWFromFile reads relative paths from the APK's assets/
+#else
+    namespace fs = std::filesystem;
+    std::vector<fs::path> candidates;
     if (const char* env = std::getenv("HM_ASSET_DIR")) candidates.emplace_back(env);
     if (char* base = SDL_GetBasePath()) {
-        candidates.emplace_back(std::filesystem::path(base) / "assets");
+        candidates.emplace_back(fs::path(base) / "assets");
         SDL_free(base);
     }
     candidates.emplace_back(HM_SOURCE_ASSET_DIR);
-
     for (const auto& c : candidates) {
-        if (looksLikeAssetRoot(c)) {
-            g_assetRoot = c;
-            log::info("assets: {}", g_assetRoot.string());
+        std::error_code ec;
+        if (fs::is_directory(c / "models", ec) && fs::is_directory(c / "shaders", ec)) {
+            root_ = c.string() + "/";
+            log::info("assets: {}", c.string());
             return;
         }
     }
     throw std::runtime_error("could not locate the assets directory (set HM_ASSET_DIR)");
+#endif
 }
 
-const std::filesystem::path& Paths::assetRoot() { return g_assetRoot; }
+std::string Assets::resolve(const std::string& relative) { return root_ + relative; }
 
-std::string readTextFile(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) throw std::runtime_error("cannot open " + path.string());
-    std::ostringstream ss;
-    ss << file.rdbuf();
-    return ss.str();
+std::vector<std::uint8_t> Assets::readBytes(const std::string& relative) {
+    const std::string path = resolve(relative);
+    SDL_RWops* rw = SDL_RWFromFile(path.c_str(), "rb");
+    if (!rw) throw std::runtime_error("cannot open asset " + path + ": " + SDL_GetError());
+    const Sint64 size = SDL_RWsize(rw);
+    std::vector<std::uint8_t> data(size > 0 ? static_cast<std::size_t>(size) : 0);
+    const std::size_t read = data.empty() ? 0 : SDL_RWread(rw, data.data(), 1, data.size());
+    SDL_RWclose(rw);
+    if (read != data.size()) throw std::runtime_error("short read on asset " + path);
+    return data;
+}
+
+std::string Assets::readText(const std::string& relative) {
+    const auto bytes = readBytes(relative);
+    return std::string(bytes.begin(), bytes.end());
 }
 
 }  // namespace hm

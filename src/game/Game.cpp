@@ -9,6 +9,7 @@
 
 #include "core/Log.h"
 #include "core/MathUtil.h"
+#include "core/Platform.h"
 #include "game/Atmosphere.h"
 #include "gfx/GL.h"
 #include "gfx/Screenshot.h"
@@ -27,20 +28,20 @@ std::uint64_t randomSeed() {
 
 Game::Game(GameOptions options) : options_(std::move(options)) {
     if (options_.benchmarkSeconds > 0.0f) options_.window.vsync = false;
+    menu_.theme = options_.theme;
+    menu_.night = options_.night;
+    menu_.rayTracing = options_.rayTracing;
+
     window_ = std::make_unique<Window>(options_.window);
     input_ = std::make_unique<Input>();
+    hud_.setTouchMode(input_->touchMode());
     audio_ = std::make_unique<AudioEngine>();
     if (options_.mute) audio_->setMasterVolume(0.0f);
     models_ = std::make_unique<ModelLibrary>();
-    renderer_ = std::make_unique<Renderer>();
+    renderer_ = std::make_unique<Renderer>(graphicsSettings());
     particles_ = std::make_unique<ParticleSystem>();
     ui_ = std::make_unique<UiRenderer>();
-
-    const std::uint64_t seed = options_.seed ? options_.seed : randomSeed();
-    farm_ = std::make_unique<Farm>(0xFA12u);  // fixed layout: players learn the farm
-    session_ = std::make_unique<GameSession>(*farm_, seed);
-    worldView_ = std::make_unique<WorldView>(*renderer_, *models_, *farm_);
-    feedback_ = std::make_unique<Feedback>(*audio_, *particles_, *farm_);
+    buildWorld();
 
     if (options_.skipTitle || options_.benchmarkSeconds > 0.0f) {
         startDay(options_.startDay);
@@ -51,6 +52,56 @@ Game::Game(GameOptions options) : options_(std::move(options)) {
 }
 
 Game::~Game() = default;
+
+GraphicsSettings Game::graphicsSettings() const {
+    GraphicsSettings s = menu_.rayTracing ? GraphicsSettings::high() : GraphicsSettings::low();
+    if (platform::kMobile) {
+        // Phones: the ray-marched passes stay on, at a lower internal resolution.
+        s.renderScale = menu_.rayTracing ? 0.7f : 0.75f;
+        s.shadowMapSize = 1024;
+        s.maxPointLights = 8;
+        s.grassDensity = menu_.rayTracing ? 0.5f : 0.35f;
+    }
+    return s;
+}
+
+void Game::buildWorld() {
+    // Everything that references the farm goes before the farm itself.
+    feedback_.reset();
+    worldView_.reset();
+    session_.reset();
+    farm_.reset();
+    renderer_->clearStatic();
+    particles_->clear();
+
+    const Theme& t = theme(menu_.theme);
+    farm_ = std::make_unique<Farm>(0xFA12u, t);  // fixed layout: players learn the farm
+    session_ = std::make_unique<GameSession>(*farm_, options_.seed ? options_.seed : randomSeed());
+    worldView_ = std::make_unique<WorldView>(*renderer_, *models_, *farm_, renderer_->settings().grassDensity);
+    feedback_ = std::make_unique<Feedback>(*audio_, *particles_, *farm_);
+    audio_->setMusicStyle(t.music);
+}
+
+void Game::applyMenuChoice(const MenuState& before) {
+    const bool graphicsChanged = before.rayTracing != menu_.rayTracing;
+    if (graphicsChanged) renderer_->applySettings(graphicsSettings());
+    if (graphicsChanged || before.theme != menu_.theme) {
+        buildWorld();
+        startAttractMode();
+    }
+}
+
+float Game::uiScale() const {
+    if (options_.uiScale > 0.0f) return options_.uiScale;
+    const float height = static_cast<float>(window_->drawableSize().y);
+    // Desktop layouts are designed for 900 px tall; phones get bigger, thumb-sized UI.
+    return platform::kMobile ? std::max(height / 640.0f, 1.0f) : std::max(height / 900.0f, 0.6f);
+}
+
+glm::vec2 Game::tapInUi() const {
+    const glm::vec2 drawable(window_->drawableSize());
+    return *input_->tap() * drawable / uiScale();
+}
 
 void Game::startAttractMode() {
     setScreen(Screen::Title);
@@ -112,7 +163,7 @@ int Game::run() {
 }
 
 void Game::pollEvents() {
-    input_->beginFrame();
+    input_->beginFrame(window_->aspect());
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         input_->handleEvent(event);
@@ -122,28 +173,92 @@ void Game::pollEvents() {
         }
     }
     if (input_->quitRequested()) running_ = false;
+    hud_.setTouchMode(input_->touchMode());
+    audio_->setPaused(input_->backgrounded());
+    if (input_->backgrounded() && screen_ == Screen::Playing) setScreen(Screen::Paused);
+}
+
+void Game::handleTitleInput() {
+    const MenuState before = menu_;
+    const auto change = [&](int row, int step) {
+        switch (row) {
+            case MenuState::Village: menu_.theme = nextTheme(menu_.theme, step); break;
+            case MenuState::TimeOfDay: menu_.night = !menu_.night; break;
+            case MenuState::Graphics: menu_.rayTracing = !menu_.rayTracing; break;
+            default: break;
+        }
+    };
+    if (input_->pressed(Action::MoveForward)) menu_.row = (menu_.row + MenuState::RowCount - 1) % MenuState::RowCount;
+    if (input_->pressed(Action::MoveBack)) menu_.row = (menu_.row + 1) % MenuState::RowCount;
+    if (input_->pressed(Action::MoveLeft)) change(menu_.row, -1);
+    if (input_->pressed(Action::MoveRight)) change(menu_.row, 1);
+    bool start = input_->pressed(Action::Confirm);
+
+    const MenuLayout layout = Hud::menuLayout(ui_->screenSize());
+    if (input_->pointerMoved()) {
+        const glm::vec2 p = input_->pointer() * glm::vec2(window_->drawableSize()) / uiScale();
+        for (int i = 0; i < MenuState::RowCount; ++i) {
+            if (layout.rows[static_cast<std::size_t>(i)].contains(p)) menu_.row = i;
+        }
+    }
+    if (input_->tap()) {
+        const glm::vec2 p = tapInUi();
+        for (int i = 0; i < MenuState::RowCount; ++i) {
+            const auto r = static_cast<std::size_t>(i);
+            if (!layout.rows[r].contains(p)) continue;
+            menu_.row = i;
+            if (i == MenuState::Start) {
+                start = true;
+            } else {
+                change(i, layout.left[r].contains(p) ? -1 : 1);
+            }
+        }
+    }
+    if (before.theme != menu_.theme || before.night != menu_.night || before.rayTracing != menu_.rayTracing ||
+        before.row != menu_.row) {
+        audio_->play(Sfx::Click, 0.5f);
+    }
+    applyMenuChoice(before);
+    if (start) startDay(1);
 }
 
 void Game::handleScreenInput() {
     if (input_->pressed(Action::ToggleFullscreen)) window_->toggleFullscreen();
     if (input_->pressed(Action::ToggleStats)) showStatsDetail_ = !showStatsDetail_;
     if (input_->pressed(Action::Screenshot)) screenshotRequested_ = true;
+    if (input_->pressed(Action::ToggleRayTracing)) {
+        menu_.rayTracing = !menu_.rayTracing;
+        renderer_->applySettings(graphicsSettings());
+        log::info("ray tracing {}", menu_.rayTracing ? "on" : "off");
+    }
 
     switch (screen_) {
         case Screen::Title:
-            if (input_->pressed(Action::Confirm)) startDay(1);
-            if (input_->pressed(Action::Pause)) running_ = false;
+            if (input_->pressed(Action::Pause) && !platform::kMobile) running_ = false;
+            handleTitleInput();
             break;
         case Screen::Playing:
             if (input_->pressed(Action::Bark)) barkQueued_ = true;
+            if (input_->pressed(Action::Jump)) jumpQueued_ = true;
             if (input_->pressed(Action::Pause)) setScreen(Screen::Paused);
             break;
-        case Screen::Paused:
-            if (input_->pressed(Action::Pause)) setScreen(Screen::Playing);
-            if (input_->pressed(Action::Confirm)) startAttractMode();
+        case Screen::Paused: {
+            bool resume = input_->pressed(Action::Pause);
+            bool quit = input_->pressed(Action::Confirm);
+            if (input_->tap()) {
+                const auto buttons = Hud::pauseButtons(ui_->screenSize());
+                resume = resume || buttons[0].contains(tapInUi());
+                quit = quit || buttons[1].contains(tapInUi());
+            }
+            if (resume) {
+                setScreen(Screen::Playing);
+            } else if (quit) {
+                startAttractMode();
+            }
             break;
+        }
         case Screen::DayResult:
-            if (input_->pressed(Action::Confirm)) {
+            if (input_->pressed(Action::Confirm) || (input_->tap() && session_->phase() == SessionPhase::DayOver)) {
                 if (session_->result().passed) {
                     startDay(session_->config().day + 1);
                 } else {
@@ -163,7 +278,9 @@ DogIntent Game::playerIntent() {
     intent.sprint = input_->held(Action::Sprint);
     intent.sneak = input_->held(Action::Sneak);
     intent.bark = barkQueued_;
+    intent.jump = jumpQueued_;
     barkQueued_ = false;
+    jumpQueued_ = false;
     return intent;
 }
 
@@ -224,20 +341,24 @@ void Game::renderFrame(float frameDt) {
     const bool title = screen_ == Screen::Title;
     const float progress = title ? 0.5f : session_->progress();
     const float storm = title ? 0.0f : session_->storm();
-    const Environment env = computeEnvironment(progress, storm, session_->flash(), time_);
+    const bool night = menu_.night;
+    const float flash = title ? 0.0f : session_->flash();
+    const Environment env = computeEnvironment(progress, storm, flash, time_, night);
 
     renderer_->beginFrame(camera_, env, drawable, title ? glm::vec3(0.0f) : dogPos);
-    worldView_->submit(*session_, time_, storm);
-    renderer_->render();
+    worldView_->submit(*session_, time_, storm, env.emissive, night);
+    renderer_->renderScene();
 
     if (!paused) {
-        feedback_->update(frameDt, *session_, camera_, !title);
+        feedback_->update(frameDt, *session_, camera_, !title, night);
         particles_->update(frameDt);
         hud_.update(frameDt);
     }
-    particles_->render(camera_, 1.0f - 0.45f * storm + 0.5f * session_->flash());
+    const float particleLight = (night ? 0.25f : 1.0f - 0.45f * storm) + 0.5f * flash;
+    particles_->render(camera_, particleLight);
+    renderer_->present();
 
-    ui_->begin(drawable);
+    ui_->begin(drawable, uiScale());
     drawUi();
     ui_->end();
 
@@ -249,13 +370,16 @@ void Game::renderFrame(float frameDt) {
 
 void Game::drawUi() {
     switch (screen_) {
-        case Screen::Title: hud_.drawTitle(*ui_, time_, bestScore_); break;
-        case Screen::Playing: hud_.drawGame(*ui_, *session_, *farm_, camera_); break;
+        case Screen::Title: hud_.drawTitle(*ui_, time_, bestScore_, menu_, input_->touchMode()); break;
+        case Screen::Playing:
+            hud_.drawGame(*ui_, *session_, *farm_, camera_);
+            if (input_->touchMode()) hud_.drawTouchControls(*ui_, *input_);
+            break;
         case Screen::Paused:
             hud_.drawGame(*ui_, *session_, *farm_, camera_);
-            hud_.drawPaused(*ui_);
+            hud_.drawPaused(*ui_, input_->touchMode());
             break;
-        case Screen::DayResult: hud_.drawDayResult(*ui_, *session_, bestScore_, time_); break;
+        case Screen::DayResult: hud_.drawDayResult(*ui_, *session_, bestScore_, time_, input_->touchMode()); break;
     }
     hud_.drawStats(*ui_, frameStats_, showStatsDetail_ || options_.benchmarkSeconds > 0.0f);
 }

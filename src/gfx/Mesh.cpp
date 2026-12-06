@@ -38,6 +38,9 @@ Mesh::Mesh(std::span<const Vertex> vertices, std::span<const std::uint32_t> indi
     glEnableVertexAttribArray(attrib::kColor);
     glVertexAttribPointer(attrib::kColor, 3, GL_FLOAT, GL_FALSE, stride,
                           reinterpret_cast<const void*>(offsetof(Vertex, color)));
+    glEnableVertexAttribArray(attrib::kEmissive);
+    glVertexAttribPointer(attrib::kEmissive, 1, GL_FLOAT, GL_FALSE, stride,
+                          reinterpret_cast<const void*>(offsetof(Vertex, emissive)));
 
     // Instance attributes: enabled here, pointed at an instance buffer per draw by the Renderer.
     for (GLuint i = 0; i < 5; ++i) {
@@ -48,7 +51,7 @@ Mesh::Mesh(std::span<const Vertex> vertices, std::span<const std::uint32_t> indi
 }
 
 Mesh Mesh::flatShaded(std::span<const glm::vec3> positions, std::span<const glm::vec3> colors,
-                      std::span<const std::uint32_t> indices) {
+                      std::span<const std::uint32_t> indices, std::span<const float> emissive) {
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> flatIndices;
     vertices.reserve(indices.size());
@@ -64,7 +67,7 @@ Mesh Mesh::flatShaded(std::span<const glm::vec3> positions, std::span<const glm:
         for (int k = 0; k < 3; ++k) {
             const std::uint32_t src = indices[t + static_cast<size_t>(k)];
             flatIndices.push_back(static_cast<std::uint32_t>(vertices.size()));
-            vertices.push_back({positions[src], n, colors[src]});
+            vertices.push_back({positions[src], n, colors[src], emissive.empty() ? 0.0f : emissive[src]});
         }
     }
     return Mesh(vertices, flatIndices);

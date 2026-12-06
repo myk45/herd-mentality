@@ -21,7 +21,8 @@ public:
     UiRenderer(const UiRenderer&) = delete;
     UiRenderer& operator=(const UiRenderer&) = delete;
 
-    void begin(glm::ivec2 screenSize);
+    /// `scale` maps virtual UI pixels to framebuffer pixels (bigger on phones).
+    void begin(glm::ivec2 screenSize, float scale = 1.0f);
     void rect(glm::vec2 pos, glm::vec2 size, const glm::vec4& color);
     /// Draws text; `scale` multiplies the ~7 px tall base font. Returns the drawn width.
     float text(glm::vec2 pos, std::string_view str, float scale, const glm::vec4& color, Align align = Align::Left,
@@ -30,6 +31,7 @@ public:
     static float lineHeight(float scale) { return 9.0f * scale; }
     void end();
 
+    /// Size of the screen in virtual UI pixels.
     glm::vec2 screenSize() const { return screen_; }
 
 private:

@@ -28,17 +28,41 @@ GLuint compile(GLenum type, std::string_view source, const std::string& label) {
     return shader;
 }
 
+/// Replaces the file's #version line with the platform's GLSL dialect header, so one
+/// source serves both GL 3.3 core and GLES 3.0.
+std::string withPlatformHeader(std::string_view source) {
+#if defined(HM_GLES)
+    std::string out =
+        "#version 300 es\n#define HM_GLES 1\nprecision highp float;\nprecision highp int;\n"
+        "precision highp sampler2D;\nprecision highp sampler2DShadow;\n";
+#else
+    std::string out = "#version 330 core\n";
+#endif
+    std::size_t pos = 0;
+    while (pos < source.size()) {
+        std::size_t end = source.find('\n', pos);
+        if (end == std::string_view::npos) end = source.size();
+        const std::string_view line = source.substr(pos, end - pos);
+        if (line.rfind("#version", 0) != 0) {
+            out.append(line);
+            out.push_back('\n');
+        }
+        pos = end + 1;
+    }
+    return out;
+}
+
 }  // namespace
 
 Shader Shader::load(const std::string& name) {
-    const std::string vs = readTextFile(Paths::asset("shaders/" + name + ".vert"));
-    const std::string fs = readTextFile(Paths::asset("shaders/" + name + ".frag"));
+    const std::string vs = Assets::readText("shaders/" + name + ".vert");
+    const std::string fs = Assets::readText("shaders/" + name + ".frag");
     return fromSource(vs, fs, name);
 }
 
 Shader Shader::fromSource(std::string_view vertexSrc, std::string_view fragmentSrc, const std::string& label) {
-    const GLuint vs = compile(GL_VERTEX_SHADER, vertexSrc, label + ".vert");
-    const GLuint fs = compile(GL_FRAGMENT_SHADER, fragmentSrc, label + ".frag");
+    const GLuint vs = compile(GL_VERTEX_SHADER, withPlatformHeader(vertexSrc), label + ".vert");
+    const GLuint fs = compile(GL_FRAGMENT_SHADER, withPlatformHeader(fragmentSrc), label + ".frag");
     Shader shader;
     shader.program_ = glCreateProgram();
     glAttachShader(shader.program_, vs);
@@ -85,6 +109,12 @@ void Shader::set(const char* name, float v) { glUniform1f(location(name), v); }
 void Shader::set(const char* name, const glm::vec2& v) { glUniform2f(location(name), v.x, v.y); }
 void Shader::set(const char* name, const glm::vec3& v) { glUniform3f(location(name), v.x, v.y, v.z); }
 void Shader::set(const char* name, const glm::vec4& v) { glUniform4f(location(name), v.x, v.y, v.z, v.w); }
+void Shader::setArray(const char* name, std::span<const glm::vec4> values) {
+    if (!values.empty()) glUniform4fv(location(name), static_cast<GLsizei>(values.size()), glm::value_ptr(values[0]));
+}
+void Shader::setArray(const char* name, std::span<const glm::vec3> values) {
+    if (!values.empty()) glUniform3fv(location(name), static_cast<GLsizei>(values.size()), glm::value_ptr(values[0]));
+}
 void Shader::set(const char* name, const glm::mat4& m) {
     glUniformMatrix4fv(location(name), 1, GL_FALSE, glm::value_ptr(m));
 }

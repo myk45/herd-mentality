@@ -5,6 +5,7 @@ layout(location = 0) in vec2 a_corner;    // [-1,1]^2
 layout(location = 1) in vec4 a_posSize;   // xyz world, w half-size
 layout(location = 2) in vec4 a_color;     // sRGB + alpha
 layout(location = 3) in vec4 a_stretch;   // xyz direction, w stretch (0 = round billboard)
+layout(location = 4) in vec4 a_extra;     // x glow (emissive multiplier)
 
 uniform mat4 u_viewProj;
 uniform vec3 u_camRight;
@@ -14,6 +15,7 @@ uniform vec3 u_camForward;
 out vec2 v_uv;
 out vec4 v_color;
 out float v_round;
+out float v_glow;
 
 void main() {
     vec3 right = u_camRight;
@@ -27,5 +29,6 @@ void main() {
     vec3 world = a_posSize.xyz + (right * a_corner.x + up * a_corner.y) * a_posSize.w;
     v_uv = a_corner;
     v_color = a_color;
+    v_glow = a_extra.x;
     gl_Position = u_viewProj * vec4(world, 1.0);
 }

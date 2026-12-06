@@ -22,7 +22,7 @@ ParticleSystem::ParticleSystem(std::size_t capacity) : capacity_(capacity), shad
     glBindBuffer(GL_ARRAY_BUFFER, instanceVbo_);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(capacity_ * sizeof(GpuParticle)), nullptr, GL_STREAM_DRAW);
     const auto stride = static_cast<GLsizei>(sizeof(GpuParticle));
-    for (GLuint i = 0; i < 3; ++i) {
+    for (GLuint i = 0; i < 4; ++i) {
         glEnableVertexAttribArray(1 + i);
         glVertexAttribPointer(1 + i, 4, GL_FLOAT, GL_FALSE, stride,
                               reinterpret_cast<const void*>(static_cast<std::size_t>(i) * sizeof(glm::vec4)));
@@ -62,7 +62,9 @@ void ParticleSystem::render(const Camera& camera, float lightLevel) {
         const float size = p.shrink ? p.size * (0.3f + 0.7f * t) : p.size;
         const float speed = glm::length(p.velocity);
         const glm::vec3 dir = speed > 1e-4f ? p.velocity / speed : glm::vec3(0, 1, 0);
-        gpu_.push_back({glm::vec4(p.position, size), color, glm::vec4(dir, p.stretch)});
+        float glow = p.glow;
+        if (p.flicker > 0.0f) glow *= 0.5f + 0.5f * std::sin(p.life * p.flicker + p.position.x * 3.0f);
+        gpu_.push_back({glm::vec4(p.position, size), color, glm::vec4(dir, p.stretch), glm::vec4(glow, 0.0f, 0.0f, 0.0f)});
     }
 
     glBindVertexArray(vao_);

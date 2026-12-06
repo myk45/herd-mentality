@@ -258,7 +258,7 @@ std::vector<float> noiseLoop(float seconds, float lowHz, float highHz, bool brow
 }
 
 /// A gentle pentatonic farm tune: pad + bass + plucked melody over I-V-vi-IV.
-std::vector<float> music() {
+std::vector<float> musicClassic() {
     constexpr float kBeat = 60.0f / 104.0f;
     constexpr int kBars = 8;
     const float total = kBeat * 4.0f * kBars;
@@ -317,6 +317,227 @@ std::vector<float> music() {
     return out;
 }
 
+
+float midiHz(int note) { return 440.0f * std::pow(2.0f, static_cast<float>(note - 69) / 12.0f); }
+
+/// Plucked string (Karplus-Strong flavoured additive) with optional pitch slide (meend).
+void pluck(std::vector<float>& out, float at, float freq, float gain, float decay, float bendSemis = 0.0f,
+           float brightness = 0.35f, float buzz = 0.0f) {
+    auto note = buffer(decay * 4.0f);
+    float phase = 0.0f;
+    for (std::size_t i = 0; i < note.size(); ++i) {
+        const float t = static_cast<float>(i) * kDt;
+        const float bend = bendSemis * (1.0f - std::exp(-t * 18.0f));
+        phase += freq * std::pow(2.0f, bend / 12.0f) * kDt;
+        float tone = std::sin(kTau * phase) + brightness * std::sin(kTau * 2.0f * phase) +
+                     brightness * 0.5f * std::sin(kTau * 3.0f * phase);
+        if (buzz > 0.0f) tone += buzz * sawWave(phase * 2.0f) * std::exp(-t * 6.0f);  // sitar jawari buzz
+        note[i] = tone * attackDecay(t, 0.003f, decay) * gain;
+    }
+    mixAt(out, note, at);
+}
+
+/// Long breathy tone (shakuhachi / bansuri) with vibrato.
+void breathy(std::vector<float>& out, float at, float freq, float length, float gain, std::uint64_t seed) {
+    Random rng(seed);
+    auto note = buffer(length);
+    LowPass air;
+    float phase = 0.0f;
+    for (std::size_t i = 0; i < note.size(); ++i) {
+        const float t = static_cast<float>(i) * kDt;
+        const float vib = 1.0f + 0.006f * std::sin(kTau * 5.0f * t) * std::min(1.0f, t * 2.0f);
+        phase += freq * vib * kDt;
+        const float tone = std::sin(kTau * phase) + 0.15f * std::sin(kTau * 2.0f * phase);
+        const float noise = air.process(rng.range(-1.0f, 1.0f), freq * 2.0f) * 0.6f;
+        note[i] = (tone + noise) * asr(t, length, 0.12f, length * 0.4f) * gain;
+    }
+    mixAt(out, note, at);
+}
+
+/// Indian village: tanpura drone (Sa-Pa), sitar-like plucks in raag Bhupali, tabla-ish taal.
+std::vector<float> musicIndian() {
+    constexpr float kBeat = 60.0f / 92.0f;
+    constexpr int kBeats = 32;
+    const float total = kBeat * kBeats;
+    auto out = buffer(total + 2.0f);
+    const int sa = 50;  // D3
+    // Tanpura: cycle Pa Sa Sa Sa' with long buzzy decays.
+    const int tanpura[4] = {sa + 7, sa + 12, sa + 12, sa};
+    for (int i = 0; i < kBeats; ++i) {
+        pluck(out, static_cast<float>(i) * kBeat, midiHz(tanpura[i % 4] - 12), 0.12f, 1.4f, 0.0f, 0.6f, 0.25f);
+    }
+    // Melody in Bhupali (S R G P D), with meend slides into notes.
+    const int scale[] = {0, 2, 4, 7, 9, 12, 14, 16};
+    Random rng(91);
+    int idx = 2;
+    for (int i = 0; i < kBeats * 2; ++i) {
+        if (rng.chance(0.35f) && i % 4 != 0) continue;
+        idx = std::clamp(idx + rng.rangeInt(-2, 2), 0, 7);
+        const float bend = rng.chance(0.3f) ? -2.0f : 0.0f;
+        pluck(out, static_cast<float>(i) * kBeat * 0.5f, midiHz(sa + 12 + scale[idx]) * (bend < 0 ? 1.12246f : 1.0f),
+              0.18f, 0.5f, bend, 0.5f, 0.35f);
+    }
+    // Tabla: "dha" (bass with pitch bend) and "na" (bright ring) in keherwa-ish pattern.
+    const char* pattern = "DdNnNdDn";
+    for (int i = 0; i < kBeats * 2; ++i) {
+        const char c = pattern[i % 8];
+        const float at = static_cast<float>(i) * kBeat * 0.5f;
+        if (c == 'D' || c == 'd') pluck(out, at, 90.0f, c == 'D' ? 0.35f : 0.2f, 0.18f, 3.0f, 0.1f);
+        if (c == 'N' || c == 'n' || c == 'D') pluck(out, at, 520.0f, c == 'N' ? 0.12f : 0.07f, 0.09f, 0.0f, 0.8f);
+    }
+    const auto n = static_cast<std::size_t>(total * static_cast<float>(kSampleRate));
+    for (std::size_t i = n; i < out.size(); ++i) out[i - n] += out[i];
+    out.resize(n);
+    normalize(out, 0.55f);
+    return out;
+}
+
+/// French countryside: accordion musette waltz in 3/4.
+std::vector<float> musicFrench() {
+    constexpr float kBeat = 60.0f / 168.0f;
+    constexpr int kBars = 16;
+    const float total = kBeat * 3.0f * kBars;
+    auto out = buffer(total + 1.0f);
+    // Musette accordion: two reeds detuned for the classic wobble, square-ish timbre.
+    const auto accordion = [&](float at, float freq, float length, float gain) {
+        auto note = buffer(length + 0.05f);
+        LowPass lp;
+        float p1 = 0.0f, p2 = 0.0f;
+        for (std::size_t i = 0; i < note.size(); ++i) {
+            const float t = static_cast<float>(i) * kDt;
+            p1 += freq * kDt;
+            p2 += freq * 1.006f * kDt;
+            const float reed = 0.5f * (squareWave(p1) + squareWave(p2)) * 0.6f + 0.4f * sawWave(p1);
+            note[i] = lp.process(reed, 2400.0f) * asr(t, length + 0.05f, 0.02f, 0.06f) * gain;
+        }
+        mixAt(out, note, at);
+    };
+    const int chords[4][3] = {{57, 61, 64}, {52, 56, 59}, {57, 61, 64}, {50, 54, 57}};  // A E A D (major)
+    const int roots[4] = {45, 40, 45, 38};
+    const int melody[] = {69, 71, 73, 76, 73, 71, 69, 68, 69, 73, 76, 78, 76, 74, 73, 71,
+                          69, 71, 73, 74, 76, 74, 73, 71, 73, 71, 69, 68, 69, 64, 66, 68};
+    int m = 0;
+    for (int bar = 0; bar < kBars; ++bar) {
+        const int c = (bar / 2) % 4;
+        const float start = static_cast<float>(bar) * 3.0f * kBeat;
+        pluck(out, start, midiHz(roots[c]), 0.35f, 0.35f, 0.0f, 0.2f);  // oom
+        for (int beat = 1; beat < 3; ++beat) {                            // pah-pah
+            for (int note : chords[c]) accordion(start + static_cast<float>(beat) * kBeat, midiHz(note), kBeat * 0.45f, 0.05f);
+        }
+        for (int k = 0; k < 2; ++k) {
+            const float len = k == 0 ? kBeat * 2.0f : kBeat;
+            accordion(start + static_cast<float>(k) * 2.0f * kBeat, midiHz(melody[m++ % 32]), len * 0.92f, 0.16f);
+        }
+    }
+    const auto n = static_cast<std::size_t>(total * static_cast<float>(kSampleRate));
+    for (std::size_t i = n; i < out.size(); ++i) out[i - n] += out[i];
+    out.resize(n);
+    normalize(out, 0.5f);
+    return out;
+}
+
+/// Japanese village: koto plucks in the miyako-bushi (in) scale with a shakuhachi line.
+std::vector<float> musicJapanese() {
+    constexpr float kBeat = 60.0f / 72.0f;
+    constexpr int kBeats = 24;
+    const float total = kBeat * kBeats;
+    auto out = buffer(total + 3.0f);
+    const int scale[] = {52, 53, 57, 59, 60, 64, 65, 69, 71, 72};  // E F A B C ...
+    Random rng(7);
+    int idx = 4;
+    for (int i = 0; i < kBeats * 2; ++i) {
+        if (rng.chance(0.45f)) continue;
+        idx = std::clamp(idx + rng.rangeInt(-2, 2), 0, 9);
+        const float at = static_cast<float>(i) * kBeat * 0.5f;
+        pluck(out, at, midiHz(scale[idx]), 0.22f, 0.7f, rng.chance(0.15f) ? 1.0f : 0.0f, 0.25f);
+        if (i % 8 == 0) pluck(out, at, midiHz(scale[0] - 12), 0.2f, 1.2f, 0.0f, 0.15f);
+    }
+    const int flute[] = {64, 65, 69, 71, 69, 65};
+    for (int i = 0; i < 6; ++i) {
+        breathy(out, static_cast<float>(i) * kBeat * 4.0f + kBeat, midiHz(flute[i]), kBeat * 3.2f, 0.12f,
+                static_cast<std::uint64_t>(i + 3));
+    }
+    const auto n = static_cast<std::size_t>(total * static_cast<float>(kSampleRate));
+    for (std::size_t i = n; i < out.size(); ++i) out[i - n] += out[i];
+    out.resize(n);
+    normalize(out, 0.5f);
+    return out;
+}
+
+std::vector<float> crickets() {
+    Random rng(33);
+    const float seconds = 6.0f;
+    auto out = buffer(seconds + 0.5f);
+    for (int c = 0; c < 9; ++c) {
+        const float freq = rng.range(4200.0f, 5600.0f);
+        const float rate = rng.range(2.5f, 4.5f);   // chirps per second
+        const float pan = rng.range(0.3f, 1.0f);
+        const float offset = rng.range(0.0f, 1.0f);
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            const float t = static_cast<float>(i) * kDt;
+            const float cycle = std::fmod(t * rate + offset, 1.0f);
+            const float chirp = cycle < 0.18f ? std::sin(kPi * cycle / 0.18f) : 0.0f;
+            const float pulses = 0.5f + 0.5f * std::sin(kTau * 45.0f * t);  // the wing "trill"
+            out[i] += std::sin(kTau * freq * t) * chirp * pulses * 0.12f * pan;
+        }
+    }
+    normalize(out, 0.5f);
+    return makeLoop(std::move(out), 0.5f);
+}
+
+std::vector<float> birds() {
+    Random rng(55);
+    const float seconds = 9.0f;
+    auto out = buffer(seconds + 0.5f);
+    for (int b = 0; b < 14; ++b) {
+        const float at = rng.range(0.0f, seconds);
+        const float base = rng.range(2200.0f, 4200.0f);
+        const int notes = rng.rangeInt(2, 5);
+        for (int k = 0; k < notes; ++k) {
+            auto tweet = buffer(0.09f);
+            float phase = 0.0f;
+            const float sweep = rng.range(-1600.0f, 1600.0f);
+            for (std::size_t i = 0; i < tweet.size(); ++i) {
+                const float t = static_cast<float>(i) * kDt;
+                phase += (base + sweep * t / 0.09f) * kDt;
+                tweet[i] = std::sin(kTau * phase) * std::sin(kPi * t / 0.09f) * 0.3f;
+            }
+            mixAt(out, tweet, at + static_cast<float>(k) * 0.12f);
+        }
+    }
+    normalize(out, 0.45f);
+    return makeLoop(std::move(out), 0.5f);
+}
+
+std::vector<float> jumpSound() {
+    const float dur = 0.18f;
+    auto out = buffer(dur);
+    float phase = 0.0f;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const float t = static_cast<float>(i) * kDt;
+        phase += (300.0f + 900.0f * t / dur) * kDt;
+        out[i] = triWave(phase) * asr(t, dur, 0.005f, 0.1f);
+    }
+    normalize(out, 0.45f);
+    return out;
+}
+
+std::vector<float> landSound() {
+    Random rng(3);
+    const float dur = 0.16f;
+    auto out = buffer(dur);
+    LowPass lp;
+    float phase = 0.0f;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const float t = static_cast<float>(i) * kDt;
+        phase += (120.0f - 300.0f * t) * kDt;
+        out[i] = (std::sin(kTau * phase) * 0.7f + lp.process(rng.range(-1.0f, 1.0f), 900.0f) * 0.8f) *
+                 attackDecay(t, 0.002f, 0.04f);
+    }
+    normalize(out, 0.6f);
+    return out;
+}
+
 }  // namespace
 
 std::vector<float> generate(Sfx sfx) {
@@ -333,14 +554,29 @@ std::vector<float> generate(Sfx sfx) {
         case Sfx::DayStart: return arpeggio({392.0f, 523.25f, 659.25f, 783.99f}, 0.12f, 0.3f, 1.2f, true);
         case Sfx::DayWin: return arpeggio({523.25f, 659.25f, 783.99f, 1046.5f, 1318.5f}, 0.1f, 0.5f, 1.6f, true);
         case Sfx::DayLose: return arpeggio({392.0f, 349.2f, 311.1f, 261.6f}, 0.28f, 0.45f, 1.9f, true);
+        case Sfx::Jump: return jumpSound();
+        case Sfx::Land: return landSound();
+        case Sfx::Click: return arpeggio({880.0f}, 0.0f, 0.04f, 0.1f, false);
         case Sfx::Count: break;
     }
     return {};
 }
 
+std::vector<float> generateMusic(MusicStyle style) {
+    switch (style) {
+        case MusicStyle::Classic: return musicClassic();
+        case MusicStyle::Indian: return musicIndian();
+        case MusicStyle::French: return musicFrench();
+        case MusicStyle::Japanese: return musicJapanese();
+    }
+    return musicClassic();
+}
+
 std::vector<float> generate(Loop loop) {
     switch (loop) {
-        case Loop::Music: return music();
+        case Loop::Music: return musicClassic();
+        case Loop::Crickets: return crickets();
+        case Loop::Birds: return birds();
         case Loop::Wind: return noiseLoop(8.0f, 60.0f, 500.0f, true, 0.25f, 3);
         case Loop::Rain: return noiseLoop(4.0f, 900.0f, 7000.0f, false, 0.0f, 4);
         case Loop::Count: break;

@@ -5,6 +5,7 @@
 #include <SDL.h>
 
 #include "core/Log.h"
+#include "core/Platform.h"
 #include "gfx/GL.h"
 
 namespace hm {
@@ -12,9 +13,20 @@ namespace hm {
 Window::Window(const WindowConfig& config) : fullscreen_(config.fullscreen) {
     if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
 
+#if defined(HM_GLES)
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     if (config.msaaSamples > 1) {
@@ -23,7 +35,7 @@ Window::Window(const WindowConfig& config) : fullscreen_(config.fullscreen) {
     }
 
     Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
-    if (config.fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    if (config.fullscreen || platform::kMobile) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
     window_ = SDL_CreateWindow(config.title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, config.width,
                                config.height, flags);
     if (!window_ && config.msaaSamples > 1) {
@@ -40,7 +52,7 @@ Window::Window(const WindowConfig& config) : fullscreen_(config.fullscreen) {
     SDL_GL_MakeCurrent(window_, glContext_);
 
     if (!gl::load(reinterpret_cast<gl::ProcLoader>(SDL_GL_GetProcAddress))) {
-        throw std::runtime_error("failed to load OpenGL 3.3 functions");
+        throw std::runtime_error("failed to load OpenGL functions");
     }
     if (SDL_GL_SetSwapInterval(config.vsync ? 1 : 0) != 0) log::warn("could not set swap interval");
 
@@ -57,7 +69,10 @@ Window::~Window() {
 
 void Window::swapBuffers() { SDL_GL_SwapWindow(window_); }
 
-void Window::setRelativeMouse(bool enabled) { SDL_SetRelativeMouseMode(enabled ? SDL_TRUE : SDL_FALSE); }
+void Window::setRelativeMouse(bool enabled) {
+    if (platform::kMobile) return;
+    SDL_SetRelativeMouseMode(enabled ? SDL_TRUE : SDL_FALSE);
+}
 
 void Window::toggleFullscreen() {
     fullscreen_ = !fullscreen_;

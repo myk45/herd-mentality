@@ -2,6 +2,7 @@
 in vec2 v_uv;
 in vec4 v_color;
 in float v_round;
+in float v_glow;
 
 uniform float u_light;
 
@@ -16,5 +17,9 @@ void main() {
     } else {
         alpha *= 1.0 - abs(v_uv.x);
     }
-    o_color = vec4(v_color.rgb * u_light, alpha);
+    // Colours are authored in sRGB; the scene buffer is linear HDR. Glowing particles
+    // (fireflies, sparks) ignore scene lighting and are bright enough to bloom.
+    vec3 linear = pow(v_color.rgb, vec3(2.2));
+    vec3 radiance = v_glow > 0.0 ? linear * v_glow : linear * u_light;
+    o_color = vec4(radiance, alpha);
 }

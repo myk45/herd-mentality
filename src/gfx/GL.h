@@ -1,8 +1,23 @@
 #pragma once
 
-// Minimal OpenGL 3.3 core loader. Types and enums come from the Khronos header; each
-// function we use is a pointer resolved at runtime and exposed under its standard name.
+// OpenGL access shared by desktop (GL 3.3 core) and Android (GLES 3.0).
+// The engine only uses the common subset of the two APIs.
+//
+// Desktop: types/enums come from the Khronos header; each function is a pointer resolved
+// at runtime and exposed under its standard name. Android: linked directly against GLESv3.
 
+#include "core/Platform.h"
+
+#if defined(HM_GLES)
+#include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
+
+namespace hm::gl {
+using ProcLoader = void* (*)(const char* name);
+inline bool load(ProcLoader) { return true; }
+}  // namespace hm::gl
+
+#else
 #include <GL/glcorearb.h>
 
 #define HM_GL_FUNCTIONS(X)                                                                     \
@@ -28,14 +43,17 @@
     X(PFNGLBINDTEXTUREPROC, glBindTexture)                                                     \
     X(PFNGLTEXIMAGE2DPROC, glTexImage2D)                                                       \
     X(PFNGLTEXPARAMETERIPROC, glTexParameteri)                                                 \
-    X(PFNGLTEXPARAMETERFVPROC, glTexParameterfv)                                               \
     X(PFNGLACTIVETEXTUREPROC, glActiveTexture)                                                 \
     X(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers)                                             \
     X(PFNGLDELETEFRAMEBUFFERSPROC, glDeleteFramebuffers)                                       \
     X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer)                                             \
     X(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D)                                   \
     X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, glCheckFramebufferStatus)                               \
-    X(PFNGLDRAWBUFFERPROC, glDrawBuffer)                                                       \
+    X(PFNGLDRAWBUFFERSPROC, glDrawBuffers)                                                     \
+    X(PFNGLBLITFRAMEBUFFERPROC, glBlitFramebuffer)                                             \
+    X(PFNGLGETINTEGERVPROC, glGetIntegerv)                                                     \
+    X(PFNGLGETSTRINGIPROC, glGetStringi)                                                       \
+    X(PFNGLCOLORMASKPROC, glColorMask)                                                         \
     X(PFNGLREADBUFFERPROC, glReadBuffer)                                                       \
     X(PFNGLGENBUFFERSPROC, glGenBuffers)                                                       \
     X(PFNGLDELETEBUFFERSPROC, glDeleteBuffers)                                                 \
@@ -67,6 +85,8 @@
     X(PFNGLUNIFORM2FPROC, glUniform2f)                                                         \
     X(PFNGLUNIFORM3FPROC, glUniform3f)                                                         \
     X(PFNGLUNIFORM4FPROC, glUniform4f)                                                         \
+    X(PFNGLUNIFORM3FVPROC, glUniform3fv)                                                       \
+    X(PFNGLUNIFORM4FVPROC, glUniform4fv)                                                       \
     X(PFNGLUNIFORMMATRIX4FVPROC, glUniformMatrix4fv)
 
 #define HM_GL_DECLARE(type, name) extern type hm_##name;
@@ -96,14 +116,17 @@ HM_GL_FUNCTIONS(HM_GL_DECLARE)
 #define glBindTexture hm_glBindTexture
 #define glTexImage2D hm_glTexImage2D
 #define glTexParameteri hm_glTexParameteri
-#define glTexParameterfv hm_glTexParameterfv
 #define glActiveTexture hm_glActiveTexture
 #define glGenFramebuffers hm_glGenFramebuffers
 #define glDeleteFramebuffers hm_glDeleteFramebuffers
 #define glBindFramebuffer hm_glBindFramebuffer
 #define glFramebufferTexture2D hm_glFramebufferTexture2D
 #define glCheckFramebufferStatus hm_glCheckFramebufferStatus
-#define glDrawBuffer hm_glDrawBuffer
+#define glDrawBuffers hm_glDrawBuffers
+#define glBlitFramebuffer hm_glBlitFramebuffer
+#define glGetIntegerv hm_glGetIntegerv
+#define glGetStringi hm_glGetStringi
+#define glColorMask hm_glColorMask
 #define glReadBuffer hm_glReadBuffer
 #define glGenBuffers hm_glGenBuffers
 #define glDeleteBuffers hm_glDeleteBuffers
@@ -135,6 +158,8 @@ HM_GL_FUNCTIONS(HM_GL_DECLARE)
 #define glUniform2f hm_glUniform2f
 #define glUniform3f hm_glUniform3f
 #define glUniform4f hm_glUniform4f
+#define glUniform3fv hm_glUniform3fv
+#define glUniform4fv hm_glUniform4fv
 #define glUniformMatrix4fv hm_glUniformMatrix4fv
 
 namespace hm::gl {
@@ -145,3 +170,5 @@ using ProcLoader = void* (*)(const char* name);
 bool load(ProcLoader loader);
 
 }  // namespace hm::gl
+
+#endif  // HM_GLES

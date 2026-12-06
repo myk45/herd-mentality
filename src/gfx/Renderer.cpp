@@ -1,10 +1,14 @@
 #include "gfx/Renderer.h"
 
+#include <algorithm>
 #include <cmath>
-#include <cstring>
+#include <cstddef>
 #include <stdexcept>
 
 #include <glm/gtc/matrix_transform.hpp>
+
+#include "core/Paths.h"
+#include "gfx/PostProcess.h"
 
 namespace hm {
 namespace {
@@ -23,33 +27,32 @@ void bindInstanceAttributes(GLuint buffer, std::size_t firstInstance) {
 
 }  // namespace
 
-Renderer::Renderer()
-    : litShader_(Shader::load("lit")), shadowShader_(Shader::load("shadow")), skyShader_(Shader::load("sky")) {
+GraphicsSettings GraphicsSettings::high() { return {}; }
+
+GraphicsSettings GraphicsSettings::low() {
+    GraphicsSettings s;
+    s.rayTracing = false;
+    s.bloom = true;
+    s.fxaa = true;
+    s.shadowMapSize = 1024;
+    s.renderScale = 0.8f;
+    s.maxPointLights = 8;
+    s.grassDensity = 0.45f;
+    return s;
+}
+
+Renderer::Renderer(const GraphicsSettings& settings)
+    : settings_(settings),
+      litShader_(Shader::load("lit")),
+      waterShader_(Shader::fromSource(Assets::readText("shaders/lit.vert"), Assets::readText("shaders/water.frag"),
+                                      "water")),
+      shadowShader_(Shader::load("shadow")),
+      skyShader_(Shader::fromSource(Assets::readText("shaders/fullscreen.vert"), Assets::readText("shaders/sky.frag"),
+                                    "sky")),
+      post_(std::make_unique<PostProcess>()) {
     glGenBuffers(1, &dynamicBuffer_);
     glGenVertexArrays(1, &emptyVao_);
-
-    glGenTextures(1, &shadowTexture_);
-    glBindTexture(GL_TEXTURE_2D, shadowTexture_);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, shadowSize_, shadowSize_, 0, GL_DEPTH_COMPONENT, GL_FLOAT,
-                 nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
-    const float border[] = {1.0f, 1.0f, 1.0f, 1.0f};
-    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, border);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
-
-    glGenFramebuffers(1, &shadowFbo_);
-    glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo_);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadowTexture_, 0);
-    glDrawBuffer(GL_NONE);
-    glReadBuffer(GL_NONE);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-        throw std::runtime_error("shadow framebuffer incomplete");
-    }
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    createShadowMap();
 }
 
 Renderer::~Renderer() {
@@ -60,19 +63,58 @@ Renderer::~Renderer() {
     glDeleteTextures(1, &shadowTexture_);
 }
 
+void Renderer::createShadowMap() {
+    if (shadowFbo_) glDeleteFramebuffers(1, &shadowFbo_);
+    if (shadowTexture_) glDeleteTextures(1, &shadowTexture_);
+    shadowTexture_ = createTexture(glm::ivec2(settings_.shadowMapSize), TexFormat::Depth24, false);
+    glBindTexture(GL_TEXTURE_2D, shadowTexture_);
+    // Hardware 2x2 PCF: linear filtering with depth comparison.
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+
+    glGenFramebuffers(1, &shadowFbo_);
+    glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadowTexture_, 0);
+    const GLenum none = GL_NONE;
+    glDrawBuffers(1, &none);
+    glReadBuffer(GL_NONE);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        throw std::runtime_error("shadow framebuffer incomplete");
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void Renderer::applySettings(const GraphicsSettings& settings) {
+    const bool shadowChanged = settings.shadowMapSize != settings_.shadowMapSize;
+    settings_ = settings;
+    if (shadowChanged) createShadowMap();
+    scene_ = RenderTarget{};  // recreated at the new render scale next frame
+}
+
+void Renderer::ensureTargets() {
+    const glm::ivec2 size = glm::max(glm::ivec2(glm::vec2(viewport_) * settings_.renderScale), glm::ivec2(1));
+    if (scene_.valid() && scene_.size() == size) return;
+    renderSize_ = size;
+    scene_ = RenderTarget(size, TexFormat::RGBA16F, true);
+    sceneCopy_ = RenderTarget(size, TexFormat::RGBA16F, true);
+}
+
 void Renderer::beginFrame(const Camera& camera, const Environment& env, glm::ivec2 viewport, glm::vec3 shadowFocus) {
     camera_ = camera;
     env_ = env;
     viewport_ = glm::max(viewport, glm::ivec2(1));
     for (Batch& b : batches_) b.instances.clear();
+    lights_.clear();
     stats_ = {};
 
-    // Orthographic sun frustum around the focus point, snapped to shadow texels to avoid shimmering.
+    // Orthographic key-light frustum around the focus point, snapped to texels to stop shimmering.
     const glm::vec3 sun = glm::normalize(env.sunDirection);
     const glm::vec3 up = std::abs(sun.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
-    glm::mat4 lightView = glm::lookAt(glm::vec3(0.0f), -sun, up);
+    const glm::mat4 lightView = glm::lookAt(glm::vec3(0.0f), -sun, up);
     glm::vec4 focusLS = lightView * glm::vec4(shadowFocus, 1.0f);
-    const float texel = 2.0f * shadowRadius_ / static_cast<float>(shadowSize_);
+    const float texel = 2.0f * shadowRadius_ / static_cast<float>(settings_.shadowMapSize);
     focusLS.x = std::floor(focusLS.x / texel) * texel;
     focusLS.y = std::floor(focusLS.y / texel) * texel;
     const glm::mat4 lightProj = glm::ortho(focusLS.x - shadowRadius_, focusLS.x + shadowRadius_,
@@ -80,6 +122,8 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env, glm::ive
                                            -focusLS.z - 120.0f, -focusLS.z + 120.0f);
     lightViewProj_ = lightProj * lightView;
 }
+
+void Renderer::addLight(const PointLight& light) { lights_.push_back(light); }
 
 void Renderer::submit(const Mesh& mesh, const glm::mat4& model, const glm::vec4& tint, std::uint32_t flags) {
     const BatchKey key{&mesh, flags};
@@ -132,13 +176,10 @@ void Renderer::uploadDynamic() {
     }
     glBindBuffer(GL_ARRAY_BUFFER, dynamicBuffer_);
     const std::size_t bytes = uploadScratch_.size() * sizeof(InstanceData);
-    if (bytes > dynamicCapacity_) {
-        dynamicCapacity_ = bytes * 2;
-        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(dynamicCapacity_), nullptr, GL_STREAM_DRAW);
-    } else {
-        // Orphan the old storage so the driver need not stall on last frame's draws.
-        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(dynamicCapacity_), nullptr, GL_STREAM_DRAW);
-    }
+    if (bytes > dynamicCapacity_) dynamicCapacity_ = bytes * 2;
+    // Orphan last frame's storage so the driver never stalls on in-flight draws.
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(std::max<std::size_t>(dynamicCapacity_, 64)), nullptr,
+                 GL_STREAM_DRAW);
     if (bytes > 0) glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), uploadScratch_.data());
 }
 
@@ -150,40 +191,74 @@ void Renderer::drawInstanced(const Mesh& mesh, GLuint buffer, std::size_t firstI
     stats_.instances += count;
 }
 
-void Renderer::render() {
-    uploadDynamic();
-    renderShadowPass();
+template <typename Fn>
+void Renderer::forEachBatch(Fn&& fn) {
+    for (const StaticBatch& b : staticBatches_) fn(*b.mesh, b.flags, b.buffer, std::size_t{0}, b.count);
+    for (const Batch& b : batches_) {
+        if (!b.instances.empty()) {
+            fn(*b.mesh, b.flags, dynamicBuffer_, b.firstInstance, static_cast<GLsizei>(b.instances.size()));
+        }
+    }
+}
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, viewport_.x, viewport_.y);
+void Renderer::renderScene() {
+    ensureTargets();
+    uploadDynamic();
+
+    // Keep the nearest lights to the camera, up to the quality budget.
+    const glm::vec3 eye = camera_.position();
+    std::sort(lights_.begin(), lights_.end(), [&](const PointLight& a, const PointLight& b) {
+        return glm::dot(a.position - eye, a.position - eye) < glm::dot(b.position - eye, b.position - eye);
+    });
+    if (static_cast<int>(lights_.size()) > settings_.maxPointLights) lights_.resize(static_cast<std::size_t>(settings_.maxPointLights));
+    lightPosRadius_.clear();
+    lightColors_.clear();
+    for (const PointLight& l : lights_) {
+        lightPosRadius_.emplace_back(l.position, l.radius);
+        lightColors_.push_back(l.color);
+    }
+    stats_.lights = static_cast<int>(lights_.size());
+
+    renderShadowPass();
+    scene_.bind();
     glClear(GL_DEPTH_BUFFER_BIT);
     renderSky();
-    renderLit(false);
-    renderLit(true);
+    renderOpaque();
+    renderWater();
+    // The scene target stays bound so particles can be drawn into it with depth testing.
+}
+
+void Renderer::present() {
+    PostInputs in{.sceneColor = scene_.color(),
+                  .sceneDepth = scene_.depth(),
+                  .sceneSize = renderSize_,
+                  .outputSize = viewport_,
+                  .camera = camera_,
+                  .shadowMap = shadowTexture_,
+                  .lightViewProj = lightViewProj_,
+                  .env = env_,
+                  .lightPosRadius = lightPosRadius_,
+                  .lightColors = lightColors_,
+                  .settings = settings_};
+    post_->run(in);
+    stats_.drawCalls += post_->passCount();
     glBindVertexArray(0);
 }
 
 void Renderer::renderShadowPass() {
     glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo_);
-    glViewport(0, 0, shadowSize_, shadowSize_);
+    glViewport(0, 0, settings_.shadowMapSize, settings_.shadowMapSize);
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
     glClear(GL_DEPTH_BUFFER_BIT);
     glDisable(GL_CULL_FACE);  // low-poly parts overlap; two-sided casting avoids light leaks
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(2.0f, 4.0f);
-
     shadowShader_.use();
     shadowShader_.set("u_lightViewProj", lightViewProj_);
-    const auto casts = [](std::uint32_t flags) { return (flags & (draw::kNoShadow | draw::kWater)) == 0; };
-    for (const Batch& b : batches_) {
-        if (!b.instances.empty() && casts(b.flags)) {
-            drawInstanced(*b.mesh, dynamicBuffer_, b.firstInstance, static_cast<GLsizei>(b.instances.size()));
-        }
-    }
-    for (const StaticBatch& b : staticBatches_) {
-        if (casts(b.flags)) drawInstanced(*b.mesh, b.buffer, 0, b.count);
-    }
+    forEachBatch([&](const Mesh& mesh, std::uint32_t flags, GLuint buffer, std::size_t first, GLsizei count) {
+        if ((flags & (draw::kNoShadow | draw::kWater)) == 0) drawInstanced(mesh, buffer, first, count);
+    });
     glDisable(GL_POLYGON_OFFSET_FILL);
 }
 
@@ -203,6 +278,7 @@ void Renderer::renderSky() {
     skyShader_.set("u_storm", env_.storm);
     skyShader_.set("u_flash", env_.flash);
     skyShader_.set("u_time", env_.time);
+    skyShader_.set("u_night", env_.night);
     glBindVertexArray(emptyVao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     stats_.drawCalls++;
@@ -210,59 +286,82 @@ void Renderer::renderSky() {
     glEnable(GL_DEPTH_TEST);
 }
 
-void Renderer::setLitUniforms(std::uint32_t flags) {
-    float wind = 0.0f;
-    if (flags & draw::kGrassWind) wind = env_.wind;
-    if (flags & draw::kFoliageWind) wind = env_.wind * 0.012f;
-    litShader_.set("u_wind", wind);
-    litShader_.set("u_water", (flags & draw::kWater) ? 1.0f : 0.0f);
-}
-
-void Renderer::renderLit(bool transparent) {
-    litShader_.use();
-    litShader_.set("u_viewProj", camera_.viewProjection());
-    litShader_.set("u_lightViewProj", lightViewProj_);
-    litShader_.set("u_cameraPos", camera_.position());
-    litShader_.set("u_sunDir", glm::normalize(env_.sunDirection));
-    litShader_.set("u_sunColor", env_.sunColor);
-    litShader_.set("u_skyColor", env_.skyAmbient);
-    litShader_.set("u_groundColor", env_.groundAmbient);
-    litShader_.set("u_fogColor", env_.horizonColor);
-    litShader_.set("u_fogDensity", env_.fogDensity);
-    litShader_.set("u_time", env_.time);
-    litShader_.set("u_flash", env_.flash);
-    litShader_.set("u_shadowTexel", 1.0f / static_cast<float>(shadowSize_));
-    litShader_.set("u_shadowMap", 0);
+void Renderer::setFrameUniforms(Shader& shader) {
+    shader.use();
+    shader.set("u_viewProj", camera_.viewProjection());
+    shader.set("u_lightViewProj", lightViewProj_);
+    shader.set("u_cameraPos", camera_.position());
+    shader.set("u_sunDir", glm::normalize(env_.sunDirection));
+    shader.set("u_sunColor", env_.sunColor);
+    shader.set("u_skyColor", env_.skyAmbient);
+    shader.set("u_groundColor", env_.groundAmbient);
+    shader.set("u_fogColor", env_.horizonColor);
+    shader.set("u_fogDensity", env_.fogDensity);
+    shader.set("u_time", env_.time);
+    shader.set("u_flash", env_.flash);
+    shader.set("u_emissiveScale", env_.emissive);
+    shader.set("u_shadowTexel", 1.0f / static_cast<float>(settings_.shadowMapSize));
+    shader.set("u_lightCount", static_cast<int>(lightPosRadius_.size()));
+    shader.setArray("u_lightPosRadius", std::span<const glm::vec4>(lightPosRadius_));
+    shader.setArray("u_lightColor", std::span<const glm::vec3>(lightColors_));
+    shader.set("u_shadowMap", 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, shadowTexture_);
+}
 
-    if (transparent) {
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDepthMask(GL_FALSE);
-    } else {
-        glEnable(GL_CULL_FACE);
-        glCullFace(GL_BACK);
-    }
+void Renderer::renderOpaque() {
+    setFrameUniforms(litShader_);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    float currentWind = -1.0f;
+    forEachBatch([&](const Mesh& mesh, std::uint32_t flags, GLuint buffer, std::size_t first, GLsizei count) {
+        if (flags & draw::kWater) return;
+        float wind = 0.0f;
+        if (flags & draw::kGrassWind) wind = env_.wind;
+        if (flags & draw::kFoliageWind) wind = env_.wind * 0.012f;
+        if (wind != currentWind) {
+            litShader_.set("u_wind", wind);
+            currentWind = wind;
+        }
+        drawInstanced(mesh, buffer, first, count);
+    });
+    glDisable(GL_CULL_FACE);
+}
 
-    const auto wanted = [transparent](std::uint32_t flags) { return ((flags & draw::kWater) != 0) == transparent; };
-    for (const StaticBatch& b : staticBatches_) {
-        if (!wanted(b.flags)) continue;
-        setLitUniforms(b.flags);
-        drawInstanced(*b.mesh, b.buffer, 0, b.count);
-    }
-    for (const Batch& b : batches_) {
-        if (b.instances.empty() || !wanted(b.flags)) continue;
-        setLitUniforms(b.flags);
-        drawInstanced(*b.mesh, dynamicBuffer_, b.firstInstance, static_cast<GLsizei>(b.instances.size()));
-    }
+void Renderer::renderWater() {
+    bool any = false;
+    forEachBatch([&](const Mesh&, std::uint32_t flags, GLuint, std::size_t, GLsizei) { any |= (flags & draw::kWater) != 0; });
+    if (!any) return;
 
-    if (transparent) {
-        glDisable(GL_BLEND);
-        glDepthMask(GL_TRUE);
-    } else {
-        glDisable(GL_CULL_FACE);
-    }
+    // Snapshot the opaque scene so the water can ray-trace reflections and refract into it.
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, scene_.fbo());
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sceneCopy_.fbo());
+    glBlitFramebuffer(0, 0, renderSize_.x, renderSize_.y, 0, 0, renderSize_.x, renderSize_.y,
+                      GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    scene_.bind();
+
+    setFrameUniforms(waterShader_);
+    waterShader_.set("u_wind", 0.0f);
+    waterShader_.set("u_view", camera_.view());
+    waterShader_.set("u_proj", camera_.projection());
+    waterShader_.set("u_invProj", glm::inverse(camera_.projection()));
+    waterShader_.set("u_screenSize", glm::vec2(renderSize_));
+    waterShader_.set("u_zenithColor", env_.zenithColor);
+    waterShader_.set("u_horizonColor", env_.horizonColor);
+    waterShader_.set("u_rayTrace", settings_.rayTracing ? 1 : 0);
+    waterShader_.set("u_sceneColor", 1);
+    waterShader_.set("u_sceneDepth", 2);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, sceneCopy_.color());
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, sceneCopy_.depth());
+    glActiveTexture(GL_TEXTURE0);
+
+    glDepthMask(GL_FALSE);
+    forEachBatch([&](const Mesh& mesh, std::uint32_t flags, GLuint buffer, std::size_t first, GLsizei count) {
+        if (flags & draw::kWater) drawInstanced(mesh, buffer, first, count);
+    });
+    glDepthMask(GL_TRUE);
 }
 
 }  // namespace hm

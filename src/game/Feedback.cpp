@@ -64,6 +64,11 @@ void Feedback::handle(const EventQueue& events, const GameSession& session) {
                 audio_.playAt(Sfx::Bark, surface(e.position), 1.0f, 0.06f);
                 barkRing(e.position);
                 break;
+            case GameEventType::DogJumped: audio_.playAt(Sfx::Jump, surface(e.position), 0.6f, 0.05f); break;
+            case GameEventType::DogLanded:
+                audio_.playAt(Sfx::Land, surface(e.position), 0.7f, 0.1f);
+                burst(surface(e.position, 0.05f), 8, {0.72f, 0.62f, 0.46f, 0.45f}, 2.2f, 0.16f, 0.6f, 0.0f, 0.6f);
+                break;
             case GameEventType::AnimalPenned:
                 audio_.play(Sfx::Chime, 0.5f, 1.0f + 0.06f * static_cast<float>(session.combo() - 1));
                 audio_.playAt(traits(e.species).voice, surface(e.position), 0.7f);
@@ -149,15 +154,37 @@ void Feedback::spawnDust(float dt, const GameSession& session) {
     }
 }
 
-void Feedback::update(float dt, const GameSession& session, const Camera& camera, bool inGame) {
+void Feedback::spawnFireflies(float dt, const Camera& camera) {
+    fireflyAccumulator_ += dt * 14.0f;
+    while (fireflyAccumulator_ >= 1.0f) {
+        fireflyAccumulator_ -= 1.0f;
+        const glm::vec2 d = rng_.inDisc() * 28.0f;
+        const glm::vec2 xz{camera.position().x + d.x, camera.position().z + d.y};
+        Particle p;
+        p.position = surface(xz, rng_.range(0.3f, 2.2f));
+        p.velocity = glm::vec3(rng_.range(-0.4f, 0.4f), rng_.range(-0.1f, 0.2f), rng_.range(-0.4f, 0.4f));
+        p.color = {0.85f, 1.0f, 0.35f, 1.0f};
+        p.size = 0.05f;
+        p.life = p.maxLife = rng_.range(3.0f, 6.0f);
+        p.glow = 9.0f;
+        p.flicker = rng_.range(2.0f, 4.0f);
+        particles_.emit(p);
+    }
+}
+
+void Feedback::update(float dt, const GameSession& session, const Camera& camera, bool inGame, bool nightMode) {
     spookVoiceCooldown_ = std::max(0.0f, spookVoiceCooldown_ - dt);
     audio_.setListener(camera.position(), camera.right());
     const float storm = session.storm();
-    audio_.setLoopVolume(Loop::Music, (inGame ? 0.32f : 0.45f) * (1.0f - 0.75f * storm));
+    const float calm = 1.0f - storm;
+    audio_.setLoopVolume(Loop::Music, (inGame ? 0.32f : 0.45f) * (nightMode ? 0.75f : 1.0f) * (1.0f - 0.75f * storm));
     audio_.setLoopVolume(Loop::Wind, 0.12f + 0.45f * storm);
     audio_.setLoopVolume(Loop::Rain, storm * 0.7f);
+    audio_.setLoopVolume(Loop::Crickets, nightMode ? 0.35f * calm : 0.0f);
+    audio_.setLoopVolume(Loop::Birds, nightMode ? 0.0f : 0.22f * calm * (1.0f - session.progress() * 0.6f));
     spawnRain(dt, storm, camera);
     spawnDust(dt, session);
+    if (nightMode && storm < 0.5f) spawnFireflies(dt, camera);
 }
 
 }  // namespace hm

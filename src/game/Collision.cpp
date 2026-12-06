@@ -20,7 +20,7 @@ void CollisionWorld::addBox(glm::vec2 center, glm::vec2 h) {
     for (int i = 0; i < 4; ++i) addSegment(c[i], c[(i + 1) % 4]);
 }
 
-glm::vec2 CollisionWorld::resolve(glm::vec2 p, float radius, bool includeSegments) const {
+glm::vec2 CollisionWorld::resolve(glm::vec2 p, float radius, Fences fences) const {
     for (int iteration = 0; iteration < 2; ++iteration) {
         for (const Circle& c : circles_) {
             const glm::vec2 d = p - c.center;
@@ -31,8 +31,9 @@ glm::vec2 CollisionWorld::resolve(glm::vec2 p, float radius, bool includeSegment
                 p = dist > 1e-5f ? c.center + d * (minDist / dist) : c.center + glm::vec2(minDist, 0.0f);
             }
         }
-        if (!includeSegments) continue;
+        if (fences == Fences::None) continue;
         for (const Segment& s : segments_) {
+            if (s.jumpable && fences == Fences::TallOnly) continue;
             const glm::vec2 q = closestPointOnSegment(s, p);
             const glm::vec2 d = p - q;
             const float d2 = glm::dot(d, d);

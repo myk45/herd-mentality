@@ -15,6 +15,7 @@ struct Vertex {
     glm::vec3 position;
     glm::vec3 normal;
     glm::vec3 color;
+    float emissive = 0.0f;  // self-illumination strength (lanterns, windows)
 };
 
 /// Attribute locations, mirrored in assets/shaders/lit.vert and shadow.vert.
@@ -24,6 +25,7 @@ inline constexpr GLuint kNormal = 1;
 inline constexpr GLuint kColor = 2;
 inline constexpr GLuint kInstanceModel = 3;  // occupies 3..6 (mat4)
 inline constexpr GLuint kInstanceTint = 7;
+inline constexpr GLuint kEmissive = 8;
 }  // namespace attrib
 
 struct Bounds {
@@ -47,7 +49,7 @@ public:
 
     /// Builds a flat-shaded triangle list: every triangle gets its own vertices and face normal.
     static Mesh flatShaded(std::span<const glm::vec3> positions, std::span<const glm::vec3> colors,
-                           std::span<const std::uint32_t> indices);
+                           std::span<const std::uint32_t> indices, std::span<const float> emissive = {});
 
 private:
     void release();

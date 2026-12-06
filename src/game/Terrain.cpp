@@ -8,12 +8,6 @@
 #include "core/Noise.h"
 
 namespace hm {
-namespace {
-
-glm::vec3 srgb(float r, float g, float b) { return glm::pow(glm::vec3(r, g, b), glm::vec3(2.2f)); }
-
-}  // namespace
-
 Terrain::Terrain(GroundFeatures features) : features_(std::move(features)) {
     // Water sits a little below the pond's rim.
     const Circle& pond = features_.pond;
@@ -52,26 +46,28 @@ float Terrain::distanceToPath(glm::vec2 p) const {
 }
 
 glm::vec3 Terrain::groundColor(glm::vec2 p, float h) const {
+    const ThemePalette& pal = features_.palette;
+    const auto lin = [](const glm::vec3& c) { return glm::pow(c, glm::vec3(2.2f)); };
     const float n = noise::fbm(p.x * 0.07f, p.y * 0.07f, 3, 21);
     const float n2 = noise::value(p.x * 0.35f, p.y * 0.35f, 23);
-    glm::vec3 c = glm::mix(srgb(0.33f, 0.58f, 0.2f), srgb(0.47f, 0.69f, 0.27f), n);
-    c = glm::mix(c, srgb(0.6f, 0.7f, 0.3f), smoothstep01((n2 - 0.75f) * 5.0f) * 0.5f);
+    glm::vec3 c = glm::mix(lin(pal.grassA), lin(pal.grassB), n);
+    c = glm::mix(c, lin(pal.grassDry), smoothstep01((n2 - 0.75f) * 5.0f) * 0.5f);
 
     const float edge = std::max(std::abs(p.x), std::abs(p.y));
     const float wild = smoothstep01((edge - features_.fieldHalfSize) / 12.0f);
-    c = glm::mix(c, glm::mix(srgb(0.25f, 0.47f, 0.2f), srgb(0.36f, 0.55f, 0.22f), n), wild);
+    c = glm::mix(c, glm::mix(lin(pal.wildA), lin(pal.wildB), n), wild);
 
     const float pathFuzz = features_.pathWidth * (0.8f + 0.5f * n2);
-    if (distanceToPath(p) < pathFuzz) c = glm::mix(srgb(0.66f, 0.52f, 0.34f), srgb(0.58f, 0.45f, 0.3f), n2);
+    if (distanceToPath(p) < pathFuzz) c = glm::mix(lin(pal.pathA), lin(pal.pathB), n2);
 
     for (const Circle& m : features_.mud) {
         const float d = glm::length(p - m.center);
-        if (d < m.radius * (0.85f + 0.3f * n2)) c = glm::mix(srgb(0.42f, 0.3f, 0.19f), srgb(0.36f, 0.25f, 0.16f), n2);
+        if (d < m.radius * (0.85f + 0.3f * n2)) c = glm::mix(lin(pal.mudA), lin(pal.mudB), n2);
     }
 
     const Circle& pond = features_.pond;
     if (pond.radius > 0.0f && glm::length(p - pond.center) < pond.radius + 1.6f) {
-        c = h < waterLevel_ - 0.25f ? srgb(0.34f, 0.4f, 0.27f) : srgb(0.79f, 0.71f, 0.5f);
+        c = h < waterLevel_ - 0.25f ? lin(pal.pondBed) : lin(pal.sand);
     }
     // Per-triangle sparkle keeps the low-poly facets readable.
     return c * (0.94f + 0.12f * noise::hash2(static_cast<int>(p.x * 7.0f), static_cast<int>(p.y * 7.0f), 5));

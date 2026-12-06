@@ -1,10 +1,11 @@
 #pragma once
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 
-#include <glm/fwd.hpp>
+#include <glm/glm.hpp>
 
 #include "gfx/GL.h"
 
@@ -32,6 +33,8 @@ public:
     void set(const char* name, const glm::vec3& v);
     void set(const char* name, const glm::vec4& v);
     void set(const char* name, const glm::mat4& m);
+    void setArray(const char* name, std::span<const glm::vec4> values);
+    void setArray(const char* name, std::span<const glm::vec3> values);
 
 private:
     GLint location(const char* name);

@@ -13,6 +13,7 @@ struct DogIntent {
     bool sprint = false;
     bool sneak = false;
     bool bark = false;
+    bool jump = false;
 };
 
 struct Dog {
@@ -23,9 +24,13 @@ struct Dog {
     float barkCooldown = 0.0f;
     float barkTimer = 0.0f;  // > 0 while the bark animation plays
     float gaitPhase = 0.0f;
+    float height = 0.0f;          // above the ground while jumping
+    float verticalSpeed = 0.0f;
     bool sprinting = false;
     bool sneaking = false;
     bool exhausted = false;  // must recover before sprinting again
+
+    bool airborne() const { return height > 0.0f || verticalSpeed > 0.0f; }
 };
 
 namespace dog_tuning {
@@ -40,6 +45,10 @@ inline constexpr float kRecoverThreshold = 0.35f;
 inline constexpr float kBarkCooldown = 1.1f;
 inline constexpr float kBarkRadius = 10.0f;
 inline constexpr float kStrideLength = 0.7f;
+inline constexpr float kJumpSpeed = 7.2f;      // apex ~1.2 m
+inline constexpr float kGravity = 22.0f;
+inline constexpr float kFenceClearance = 0.55f;  // height at which pen fences stop blocking
+inline constexpr float kAirControl = 0.35f;
 }  // namespace dog_tuning
 
 /// Moves the dog. Returns true if it barked this step.

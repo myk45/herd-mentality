@@ -16,6 +16,8 @@ enum class GameEventType {
     AnimalVocal,
     AnimalSpooked,
     Bark,
+    DogJumped,
+    DogLanded,
     FoxAppeared,
     FoxGrabbed,
     FoxScared,

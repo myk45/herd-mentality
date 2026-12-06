@@ -80,6 +80,23 @@ void AudioEngine::playAt(Sfx sfx, const glm::vec3& position, float volume, float
                pitch);
 }
 
+void AudioEngine::setMusicStyle(MusicStyle style) {
+    const int index = static_cast<int>(style);
+    if (index == musicStyle_) return;
+    auto& cached = musicCache_[static_cast<std::size_t>(index)];
+    if (cached.empty()) cached = synth::generateMusic(style);
+    if (device_ != 0) SDL_LockAudioDevice(device_);
+    LoopState& music = loops_[static_cast<std::size_t>(Loop::Music)];
+    music.samples = cached;
+    music.cursor = 0;
+    if (device_ != 0) SDL_UnlockAudioDevice(device_);
+    musicStyle_ = index;
+}
+
+void AudioEngine::setPaused(bool paused) {
+    if (device_ != 0) SDL_PauseAudioDevice(device_, paused ? 1 : 0);
+}
+
 void AudioEngine::setLoopVolume(Loop loop, float volume) { loops_[static_cast<std::size_t>(loop)].target.store(volume); }
 
 void AudioEngine::callback(void* userdata, std::uint8_t* stream, int len) {

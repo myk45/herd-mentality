@@ -14,10 +14,10 @@ struct WindowConfig {
     int height = 900;
     bool fullscreen = false;
     bool vsync = true;
-    int msaaSamples = 4;
+    int msaaSamples = 0;  // the HDR pipeline anti-aliases with FXAA
 };
 
-/// Owns the SDL window and its OpenGL 3.3 core context.
+/// Owns the SDL window and its OpenGL 3.3 core (desktop) or GLES 3.0 (Android) context.
 class Window {
 public:
     explicit Window(const WindowConfig& config);

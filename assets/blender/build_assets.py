@@ -35,7 +35,22 @@ PALETTE = {
     "stone_dark": "#7c7a73", "grass": "#5fa53c", "grass_tip": "#9bd05a", "stem": "#4f8c34",
     "petal": "#ffffff", "pumpkin": "#e8792a", "pumpkin_stem": "#5a6b2a", "eye": "#141110",
     "nose": "#1a1614", "windmill": "#e9e2d3", "sail": "#f6f1e6", "metal": "#6b6f73",
+    # Theme materials.
+    "mud": "#c7864f", "mud_dark": "#9c5f36", "ochre": "#e0b062", "terracotta": "#c45a32",
+    "thatch": "#c9a35a", "thatch_dark": "#a7843f", "door_blue": "#2f6fb0", "marigold": "#ff9a1f",
+    "zebu": "#d9d4cc", "zebu_dark": "#9a958d", "clay": "#b8603a", "palm_trunk": "#8a6a48",
+    "palm_leaf": "#4f9a3a", "banyan_leaf": "#3f7f33", "bamboo": "#b9c76a", "bamboo_dark": "#6f8f3a",
+    "brass": "#d8a93a", "temple_white": "#f2ece0", "saffron": "#ff8a1c",
+    "limestone": "#e6dcc4", "limestone_dark": "#c9bea4", "roof_tile": "#b5532f", "shutter": "#5f8fb5",
+    "cypress": "#2e5a35", "olive_leaf": "#8fa36a", "olive_bark": "#7d6a55", "lavender": "#9b7fe0",
+    "iron": "#2d2f33", "barrel": "#8a5a35",
+    "dark_wood": "#4a3527", "plaster": "#f1ece0", "torii_red": "#d2382c", "sakura": "#ffb7d0",
+    "sakura_light": "#ffd4e2", "jp_pine": "#2f5e3a", "granite": "#a5a39b", "jp_roof": "#3f4448",
+    # Emissive (lit at dusk / night by the engine).
+    "window_glow": "#ffc66e", "flame_glow": "#ffae45", "shoji_glow": "#fff0c8",
 }
+
+GLOW_STRENGTH = {"window_glow": 2.0, "flame_glow": 5.0, "shoji_glow": 1.6}
 
 
 def srgb_to_linear(c):
@@ -74,6 +89,13 @@ def material(name):
         if bsdf:
             bsdf.inputs["Base Color"].default_value = (r, g, b, 1.0)
             bsdf.inputs["Roughness"].default_value = 0.9
+            if name in GLOW_STRENGTH:
+                for key in ("Emission Color", "Emission"):
+                    if key in bsdf.inputs:
+                        bsdf.inputs[key].default_value = (r, g, b, 1.0)
+                        break
+                if "Emission Strength" in bsdf.inputs:
+                    bsdf.inputs["Emission Strength"].default_value = GLOW_STRENGTH[name]
     _material_cache[name] = mat
     return mat
 
@@ -404,7 +426,9 @@ def build_barn():
     for sign in (-1, 1):
         barn.box((0, -d / 2 - 0.16, 1.25), (0.16, 0.06, 3.2), "trim", rot=(0, sign * 0.74, 0))
     barn.box((0, -d / 2 - 0.06, h + 0.55), (1.1, 0.1, 0.9), "trim")
-    barn.box((0, -d / 2 - 0.1, h + 0.55), (0.85, 0.1, 0.68), "black")
+    barn.box((0, -d / 2 - 0.1, h + 0.55), (0.85, 0.1, 0.68), "window_glow")
+    for sx in (-1, 1):
+        barn.box((sx * (w / 2 + 0.04), -1.5, 2.2), (0.08, 0.9, 0.7), "window_glow")
     barn.build()
 
 
@@ -426,7 +450,7 @@ def build_windmill():
     tower.cone((0, 0, 3.2), 1.5, 0.9, 6.4, "windmill", segments=8)
     tower.cone((0, 0, 7.0), 1.15, 0.2, 1.4, "roof", segments=8)
     tower.box((0, -1.25, 0.8), (0.8, 0.3, 1.6), "wood")
-    tower.box((0, -1.1, 4.0), (0.5, 0.2, 0.6), "black")
+    tower.box((0, -1.1, 4.0), (0.5, 0.2, 0.6), "window_glow")
     tower.cylinder((0, -0.9, 6.3), 0.18, 0.8, "metal", segments=6, rot=(math.pi / 2, 0, 0))
     tower.build()
 
@@ -498,6 +522,488 @@ def build_trough():
     trough.build()
 
 
+# --------------------------------------------------------------------------------------
+# Shared prop helpers
+# --------------------------------------------------------------------------------------
+def gable_roof(part, w, d, wall_h, rise, mat, overhang=0.35, thickness=0.16, ridge_mat=None):
+    """Two roof slabs over a w (X) by d (Y) footprint, ridge along Y."""
+    pitch = math.atan2(rise, w / 2)
+    slab = math.hypot(w / 2, rise) + overhang
+    for sx in (-1, 1):
+        part.box((sx * w / 4 * 1.02, 0, wall_h + rise / 2 + 0.08), (slab, d + 2 * overhang, thickness), mat,
+                 rot=(0, sx * pitch, 0))
+    part.box((0, 0, wall_h + rise + 0.03), (0.26, d + 2 * overhang + 0.02, 0.18), ridge_mat or mat)
+
+
+def gable_ends(part, w, d, wall_h, rise, mat, steps=6):
+    for sy in (-1, 1):
+        for i in range(steps):
+            frac = (i + 0.5) / steps
+            part.box((0, sy * (d / 2 - 0.05), wall_h + frac * rise), (w * (1 - frac) + 0.05, 0.1, rise / steps), mat)
+
+
+def hip_roof(part, w, d, base_z, layers, mat, overhang=0.5):
+    """Stepped hipped roof: shrinking slabs (thatch / tiles)."""
+    for i in range(layers):
+        f = i / layers
+        part.box((0, 0, base_z + i * 0.32), ((w + 2 * overhang) * (1 - f * 0.85), (d + 2 * overhang) * (1 - f * 0.55), 0.34),
+                 mat, jitter=0.0)
+
+
+def windmill_blades(pivot, sail_mat, arm_mat="wood", span=1.9):
+    blades = Part("blades", pivot=pivot)
+    x0, y0, z0 = pivot
+    blades.cylinder((x0, y0, z0), 0.28, 0.3, arm_mat, segments=6, rot=(math.pi / 2, 0, 0))
+    for i in range(4):
+        a = i * math.pi / 2
+        c, s = math.cos(a), math.sin(a)
+        blades.box((c * span, y0 - 0.07, z0 + s * span), (span * 1.9, 0.06, 0.12), arm_mat, rot=(0, -a, 0))
+        blades.box((c * (span + 0.3) - s * 0.32, y0 - 0.11, z0 + s * (span + 0.3) + c * 0.32),
+                   (span * 1.45, 0.03, 0.55), sail_mat, rot=(0, -a, 0))
+    blades.build()
+
+
+def lantern_light(part, z, glow="flame_glow", cage="iron", size=0.22):
+    part.box((0, 0, z), (size, size, size * 1.3), glow)
+    part.box((0, 0, z + size * 0.75), (size * 1.4, size * 1.4, 0.05), cage)
+    part.cone((0, 0, z + size * 0.95), size * 0.8, 0.02, size * 0.5, cage, segments=4, rot=(0, 0, math.pi / 4))
+    part.box((0, 0, z - size * 0.7), (size * 1.2, size * 1.2, 0.05), cage)
+
+
+# --------------------------------------------------------------------------------------
+# Lanterns (light sources; the engine places a point light at the flame height)
+# --------------------------------------------------------------------------------------
+def build_lantern_classic():
+    lamp = Part("body")
+    lamp.box((0, 0, 1.1), (0.12, 0.12, 2.2), "wood")
+    lamp.box((0, -0.25, 2.25), (0.08, 0.6, 0.08), "wood")
+    lamp.box((0, -0.5, 2.18), (0.02, 0.02, 0.12), "iron")
+    lamp.box((0, -0.5, 2.0), (0.2, 0.2, 0.26), "flame_glow")
+    lamp.box((0, -0.5, 2.14), (0.26, 0.26, 0.04), "iron")
+    lamp.box((0, -0.5, 1.86), (0.26, 0.26, 0.04), "iron")
+    lamp.build()
+
+
+def build_lamp_indian():
+    lamp = Part("body", seed=5)
+    lamp.box((0, 0, 0.12), (0.5, 0.5, 0.24), "stone")
+    lamp.cone((0, 0, 1.0), 0.14, 0.1, 1.6, "temple_white", segments=8)
+    lamp.cylinder((0, 0, 1.85), 0.26, 0.1, "brass", segments=10)
+    lamp.cone((0, 0, 1.97), 0.2, 0.08, 0.14, "brass", segments=10)
+    lamp.box((0, 0, 2.1), (0.12, 0.12, 0.18), "flame_glow")
+    lamp.box((0, 0, 1.55), (0.3, 0.3, 0.05), "marigold")
+    lamp.build()
+
+
+def build_lamp_french():
+    lamp = Part("body")
+    lamp.cylinder((0, 0, 0.15), 0.2, 0.3, "iron", segments=8)
+    lamp.cylinder((0, 0, 1.3), 0.06, 2.3, "iron", segments=6)
+    lamp.box((0, 0, 2.25), (0.3, 0.3, 0.04), "iron")
+    lantern_light(lamp, 2.42, size=0.24)
+    lamp.build()
+
+
+def build_toro():
+    """Japanese stone lantern (ishi-doro)."""
+    toro = Part("body", seed=8)
+    toro.box((0, 0, 0.08), (0.6, 0.6, 0.16), "granite")
+    toro.cylinder((0, 0, 0.5), 0.12, 0.7, "granite", segments=6)
+    toro.box((0, 0, 0.9), (0.52, 0.52, 0.12), "granite")
+    toro.box((0, 0, 1.12), (0.36, 0.36, 0.32), "granite")
+    for a in range(4):
+        ang = a * math.pi / 2
+        toro.box((math.cos(ang) * 0.17, math.sin(ang) * 0.17, 1.12), (0.12, 0.12, 0.18), "shoji_glow",
+                 rot=(0, 0, ang))
+    toro.box((0, 0, 1.12), (0.2, 0.2, 0.2), "flame_glow")
+    toro.cone((0, 0, 1.42), 0.48, 0.08, 0.28, "granite", segments=6)
+    toro.ico((0, 0, 1.6), 0.08, "granite")
+    toro.build()
+
+
+# --------------------------------------------------------------------------------------
+# Indian village
+# --------------------------------------------------------------------------------------
+def build_cow_zebu():
+    """Humped zebu with long drooping ears and painted horns (same rig as the cow)."""
+    body = Part("body")
+    body.box((0, 0, 1.02), (0.7, 1.6, 0.7), "zebu")
+    body.box((0, -0.5, 1.48), (0.42, 0.42, 0.32), "zebu_dark")   # hump
+    body.box((0, -0.75, 0.72), (0.18, 0.3, 0.32), "zebu")        # dewlap
+    body.box((0, 0.1, 1.38), (0.62, 0.7, 0.04), "marigold")      # festive cloth
+    body.build()
+
+    head = Part("head", pivot=(0, -0.8, 1.2))
+    head.box((0, -1.0, 1.25), (0.38, 0.52, 0.4), "zebu")
+    head.box((0, -1.27, 1.13), (0.36, 0.16, 0.24), "zebu_dark")
+    for sx in (-1, 1):
+        head.box((sx * 0.07, -1.355, 1.14), (0.05, 0.02, 0.06), "nose")
+        head.cone((sx * 0.14, -0.92, 1.58), 0.05, 0.02, 0.36, "saffron", segments=5, rot=(0, sx * 0.35, 0))
+        head.box((sx * 0.26, -0.98, 1.2), (0.08, 0.12, 0.3), "zebu", rot=(0, sx * 0.3, 0))
+    head.box((0, -0.82, 1.08), (0.44, 0.06, 0.06), "marigold")   # garland
+    eyes(head, 0.12, -1.25, 1.33, size=0.05)
+    head.build()
+
+    quad_legs(0.23, -0.58, 0.58, 0.68, 0.15, "zebu", "hoof", foot_h=0.09)
+
+    tail = Part("tail", pivot=(0, 0.8, 1.3))
+    tail.box((0, 0.82, 0.98), (0.05, 0.05, 0.62), "zebu")
+    tail.box((0, 0.82, 0.63), (0.09, 0.09, 0.14), "black")
+    tail.build()
+
+
+def build_house_indian():
+    """Mud-walled village house with a clay tile roof, veranda and a blue door."""
+    house = Part("body", seed=13)
+    w, d, h = 6.0, 7.0, 3.0
+    house.box((0, 0.4, h / 2), (w, d, h), "mud")
+    house.box((0, 0.4, 0.25), (w + 0.1, d + 0.1, 0.5), "mud_dark")
+    gable_ends(house, w, d - 0.8, h, 1.4, "mud")
+    gable_roof(house, w, 8.0, h, 1.4, "terracotta", overhang=0.4, ridge_mat="clay")
+    # Veranda on the door side (-Y) under the roof overhang.
+    house.box((0, -3.55, 0.12), (w, 1.1, 0.24), "mud_dark")
+    for x in (-2.6, -0.9, 0.9, 2.6):
+        house.cylinder((x, -3.8, 1.5), 0.1, 3.0, "wood", segments=6)
+    house.box((0, -3.1, 1.2), (1.2, 0.1, 2.2), "door_blue")
+    house.box((0, -3.12, 2.35), (1.5, 0.1, 0.12), "ochre")
+    for x in (-2.0, 2.0):
+        house.box((x, -3.12, 1.7), (0.8, 0.1, 0.7), "window_glow")
+        house.box((x, -3.14, 1.7), (0.06, 0.1, 0.7), "wood")
+    for sx in (-1, 1):
+        house.box((sx * (w / 2 + 0.04), 0.8, 1.7), (0.08, 0.8, 0.7), "window_glow")
+    # Painted border and a marigold garland over the door.
+    house.box((0, -3.07, 2.75), (w - 0.2, 0.06, 0.12), "temple_white")
+    for i in range(7):
+        house.ico((-0.6 + i * 0.2, -3.2, 2.48 - 0.12 * math.sin(i / 6 * math.pi)), 0.06, "marigold")
+    house.build()
+
+
+def build_well_indian():
+    """Stone step well with a rope pulley (the pulley spins)."""
+    well = Part("body", seed=17)
+    well.cylinder((0, 0, 0.45), 1.25, 0.9, "stone", segments=12)
+    well.cylinder((0, 0, 0.92), 1.32, 0.12, "stone_dark", segments=12)
+    well.cylinder((0, 0, 0.93), 1.0, 0.13, "black", segments=12)
+    for sy in (-1, 1):
+        well.box((0, sy * 1.15, 1.8), (0.18, 0.18, 1.9), "wood")
+    well.cylinder((0, 0, 2.65), 0.06, 2.5, "wood", segments=6, rot=(math.pi / 2, 0, 0))
+    well.box((0.4, 0, 1.7), (0.02, 0.02, 1.6), "hay_dark")
+    well.cylinder((0.4, 0, 1.0), 0.16, 0.3, "brass", segments=8)
+    well.build()
+
+    pulley = Part("blades", pivot=(0, 0, 2.65))
+    pulley.cylinder((0, 0, 2.65), 0.42, 0.12, "wood_light", segments=10, rot=(math.pi / 2, 0, 0))
+    for i in range(3):
+        pulley.box((0, 0, 2.65), (0.8, 0.13, 0.06), "wood", rot=(0, i * math.pi / 3, 0))
+    pulley.build()
+
+
+def build_coop_indian():
+    coop = Part("body", seed=19)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            coop.box((sx * 0.85, sy * 0.65, 0.35), (0.1, 0.1, 0.7), "bamboo_dark")
+    coop.box((0, 0, 1.0), (1.8, 1.4, 0.7), "mud")
+    coop.box((0, -0.71, 0.95), (0.4, 0.04, 0.45), "black")
+    coop.cone((0, 0, 1.75), 1.45, 0.05, 0.9, "thatch", segments=8, jitter=0.03)
+    coop.box((0, -1.25, 0.38), (0.36, 1.1, 0.04), "bamboo", rot=(-0.55, 0, 0))
+    coop.build()
+
+
+def build_fence_bamboo():
+    fence = Part("body")
+    for x in (-1.0, 1.0):
+        fence.cylinder((x, 0, 0.55), 0.07, 1.1, "bamboo_dark", segments=6)
+    for z in (0.35, 0.65, 0.95):
+        fence.cylinder((0, 0, z), 0.04, 2.05, "bamboo", segments=6, rot=(0, math.pi / 2, 0))
+    for x in (-0.5, 0.0, 0.5):
+        fence.box((x, 0.03, 0.65), (0.03, 0.03, 0.7), "hay_dark", rot=(0, 0.6, 0))
+    fence.build()
+
+
+def build_palm():
+    palm = Part("body", seed=23)
+    rng = random.Random(23)
+    x = y = 0.0
+    z = 0.0
+    lean = 0.12
+    for i in range(7):
+        palm.cone((x, y, z + 0.45), 0.2 - i * 0.012, 0.18 - i * 0.012, 0.9, "palm_trunk", segments=6,
+                  rot=(0, lean * i * 0.5, 0))
+        x += math.sin(lean * i * 0.5) * 0.9
+        z += math.cos(lean * i * 0.5) * 0.88
+    for k in range(9):
+        a = k / 9 * math.tau + rng.uniform(-0.2, 0.2)
+        ca, sa = math.cos(a), math.sin(a)
+        for j in range(4):
+            r = 0.45 + j * 0.55
+            droop = 0.1 + j * j * 0.12
+            palm.box((x + ca * r, y + sa * r, z - droop), (0.62, 0.36 - j * 0.06, 0.04), "palm_leaf",
+                     rot=(0, 0.25 + j * 0.25, a))
+    palm.ico((x, y, z - 0.1), 0.22, "palm_trunk")
+    for k in range(3):
+        palm.ico((x + 0.2 * math.cos(k * 2.1), y + 0.2 * math.sin(k * 2.1), z - 0.3), 0.11, "bark")
+    palm.build()
+
+
+def build_banyan():
+    tree = Part("body", seed=29)
+    rng = random.Random(29)
+    tree.cone((0, 0, 1.4), 0.55, 0.4, 2.8, "bark", segments=7)
+    for (x, y, z, r) in ((0, 0, 3.6, 2.2), (1.7, 0.6, 3.2, 1.6), (-1.6, -0.6, 3.3, 1.7), (0.5, -1.7, 3.4, 1.5),
+                         (-0.6, 1.7, 3.5, 1.5), (0, 0, 4.6, 1.5)):
+        tree.ico((x, y, z), (r, r, r * 0.6), "banyan_leaf", subdiv=1, jitter=0.15)
+    for k in range(9):  # aerial roots
+        a = rng.uniform(0, math.tau)
+        r = rng.uniform(1.0, 2.4)
+        tree.box((math.cos(a) * r, math.sin(a) * r, 1.4), (0.07, 0.07, 2.8), "bark")
+    tree.build()
+
+
+def build_haystack():
+    stack = Part("body", seed=31)
+    stack.cone((0, 0, 0.9), 1.1, 0.25, 1.8, "hay", segments=9, jitter=0.04)
+    stack.cone((0, 0, 2.0), 0.35, 0.0, 0.5, "hay_dark", segments=9)
+    stack.cylinder((0, 0, 2.3), 0.04, 0.4, "wood", segments=4)
+    stack.build()
+
+
+def build_cart():
+    """Bullock cart: plank bed, big spoked wheels, shaft."""
+    cart = Part("body")
+    cart.box((0, 0, 0.95), (1.4, 2.2, 0.1), "wood")
+    for sx in (-1, 1):
+        cart.box((sx * 0.68, 0, 1.15), (0.06, 2.2, 0.35), "wood_light")
+        cart.cylinder((sx * 0.85, 0.2, 0.75), 0.75, 0.1, "wood", segments=12, rot=(0, math.pi / 2, 0))
+        cart.cylinder((sx * 0.87, 0.2, 0.75), 0.6, 0.11, "dark_wood", segments=12, rot=(0, math.pi / 2, 0))
+        for i in range(4):
+            cart.box((sx * 0.9, 0.2, 0.75), (0.06, 1.2, 0.07), "wood_light", rot=(i * math.pi / 4, 0, 0))
+    cart.box((0, -1.8, 0.75), (0.12, 1.6, 0.1), "wood", rot=(0.3, 0, 0))
+    cart.box((0, 0.3, 1.25), (1.1, 1.2, 0.5), "hay")
+    cart.build()
+
+
+def build_shrine():
+    shrine = Part("body", seed=37)
+    shrine.box((0, 0, 0.3), (1.8, 1.8, 0.6), "temple_white")
+    shrine.box((0, 0, 1.25), (1.2, 1.2, 1.3), "temple_white")
+    shrine.box((0, -0.61, 1.15), (0.5, 0.04, 0.8), "black")
+    shrine.box((0, -0.62, 1.0), (0.14, 0.04, 0.14), "flame_glow")
+    for i, (wd, h) in enumerate(((1.1, 0.5), (0.8, 0.45), (0.5, 0.4))):
+        shrine.cone((0, 0, 2.1 + i * 0.42), wd * 0.72, wd * 0.5, h, "temple_white", segments=8)
+    shrine.ico((0, 0, 3.25), 0.14, "brass")
+    shrine.cylinder((0, 0, 3.7), 0.025, 0.9, "wood", segments=4)
+    shrine.box((0.22, 0, 3.95), (0.42, 0.02, 0.28), "saffron")
+    shrine.build()
+
+
+def build_pot():
+    pot = Part("body", seed=41)
+    pot.ico((0, 0, 0.28), (0.3, 0.3, 0.26), "clay", subdiv=1)
+    pot.cylinder((0, 0, 0.55), 0.14, 0.1, "clay", segments=8)
+    pot.box((0, 0, 0.3), (0.62, 0.62, 0.04), "temple_white", rot=(0, 0, math.pi / 4))
+    pot.build()
+
+
+# --------------------------------------------------------------------------------------
+# French countryside
+# --------------------------------------------------------------------------------------
+def build_farmhouse_french():
+    house = Part("body", seed=43)
+    w, d, h = 6.0, 8.0, 3.8
+    house.box((0, 0, h / 2), (w, d, h), "limestone")
+    for i in range(14):  # exposed stones
+        house.box((house.rng.uniform(-w / 2, w / 2), -d / 2 - 0.02, house.rng.uniform(0.3, h - 0.3)),
+                  (0.35, 0.05, 0.2), "limestone_dark")
+    gable_ends(house, w, d, h, 1.6, "limestone")
+    gable_roof(house, w, d, h, 1.6, "roof_tile", overhang=0.3, ridge_mat="clay")
+    house.box((1.8, 2.2, h + 1.4), (0.6, 0.6, 1.6), "limestone_dark")  # chimney
+    house.box((0, -d / 2 - 0.06, 1.1), (1.2, 0.1, 2.2), "dark_wood")
+    house.box((0, -d / 2 - 0.08, 2.3), (1.4, 0.12, 0.15), "limestone_dark")
+    for x, z in ((-1.9, 1.5), (1.9, 1.5), (-1.9, 3.0), (1.9, 3.0), (0.0, 3.0)):
+        house.box((x, -d / 2 - 0.05, z), (0.7, 0.1, 0.8), "window_glow")
+        for sx in (-1, 1):
+            house.box((x + sx * 0.55, -d / 2 - 0.09, z), (0.36, 0.06, 0.86), "shutter")
+    for sx in (-1, 1):
+        house.box((sx * (w / 2 + 0.04), 1.0, 1.6), (0.08, 0.7, 0.8), "window_glow")
+    for i in range(6):  # lavender at the door
+        house.cone((-1.2 + (i % 3) * 0.3 - (0 if i < 3 else 1.9) + 2.4 * (i >= 3), -d / 2 - 0.5, 0.25), 0.16, 0.05,
+                   0.5, "lavender", segments=5)
+    house.build()
+
+
+def build_windmill_stone():
+    tower = Part("body", seed=47)
+    tower.cone((0, 0, 3.0), 1.55, 1.25, 6.0, "limestone", segments=10, jitter=0.02)
+    tower.cone((0, 0, 6.6), 1.4, 0.1, 1.5, "thatch", segments=10)
+    tower.box((0, -1.4, 0.9), (0.8, 0.25, 1.8), "dark_wood")
+    tower.box((0, -1.3, 3.6), (0.45, 0.2, 0.55), "window_glow")
+    tower.cylinder((0, -1.0, 6.0), 0.18, 0.8, "dark_wood", segments=6, rot=(math.pi / 2, 0, 0))
+    tower.build()
+    windmill_blades((0, -1.45, 6.0), "sail", arm_mat="dark_wood", span=2.0)
+
+
+def build_fence_stone():
+    """Low dry-stone wall section."""
+    wall = Part("body", seed=53)
+    rng = random.Random(53)
+    for row, z in enumerate((0.15, 0.42, 0.68)):
+        x = -1.05 + (0.15 if row % 2 else 0.0)
+        while x < 1.0:
+            length = rng.uniform(0.3, 0.5)
+            wall.box((min(x + length / 2, 1.0 - length / 2), 0, z), (length, 0.42 - row * 0.05, 0.28),
+                     "limestone" if rng.random() < 0.6 else "limestone_dark", jitter=0.02)
+            x += length + 0.02
+    wall.box((0, 0, 0.88), (2.05, 0.3, 0.1), "limestone_dark")
+    wall.build()
+
+
+def build_cypress():
+    tree = Part("body", seed=59)
+    tree.cone((0, 0, 0.4), 0.18, 0.14, 0.8, "bark", segments=6)
+    tree.ico((0, 0, 3.0), (0.75, 0.75, 2.6), "cypress", subdiv=1, jitter=0.06)
+    tree.ico((0, 0, 5.3), (0.38, 0.38, 0.9), "cypress", subdiv=1, jitter=0.04)
+    tree.build()
+
+
+def build_olive():
+    tree = Part("body", seed=61)
+    tree.cone((0, 0, 0.7), 0.32, 0.18, 1.4, "olive_bark", segments=6, rot=(0.15, 0, 0), jitter=0.04)
+    tree.cone((0.3, 0.1, 1.6), 0.14, 0.08, 1.0, "olive_bark", segments=5, rot=(0, 0.6, 0))
+    tree.cone((-0.3, -0.1, 1.6), 0.14, 0.08, 1.0, "olive_bark", segments=5, rot=(0, -0.6, 0))
+    for (x, y, z, r) in ((0.7, 0.2, 2.3, 0.9), (-0.7, -0.2, 2.3, 0.95), (0, 0.4, 2.7, 0.9), (0.1, -0.5, 2.5, 0.8)):
+        tree.ico((x, y, z), (r, r, r * 0.7), "olive_leaf", subdiv=1, jitter=0.1)
+    tree.build()
+
+
+def build_lavender():
+    bush = Part("body", seed=67)
+    rng = random.Random(67)
+    bush.ico((0, 0, 0.18), (0.4, 0.4, 0.2), "olive_leaf", subdiv=1, jitter=0.03)
+    for i in range(14):
+        a = rng.uniform(0, math.tau)
+        r = rng.uniform(0, 0.32)
+        bush.cone((math.cos(a) * r, math.sin(a) * r, 0.45), 0.04, 0.015, 0.28, "lavender", segments=4)
+    bush.build()
+
+
+def build_barrel():
+    barrel = Part("body")
+    barrel.cone((0, 0, 0.25), 0.3, 0.36, 0.5, "barrel", segments=10)
+    barrel.cone((0, 0, 0.75), 0.36, 0.3, 0.5, "barrel", segments=10)
+    for z in (0.12, 0.5, 0.88):
+        barrel.cylinder((0, 0, z), 0.37 if z == 0.5 else 0.33, 0.05, "iron", segments=10)
+    barrel.build()
+
+
+# --------------------------------------------------------------------------------------
+# Japanese village
+# --------------------------------------------------------------------------------------
+def build_minka():
+    house = Part("body", seed=71)
+    w, d, h = 6.0, 7.6, 2.8
+    house.box((0, 0, 0.3), (w + 0.6, d + 0.6, 0.6), "granite")
+    house.box((0, 0, 0.3 + h / 2), (w, d, h), "plaster")
+    for x in (-3.0, -1.5, 0.0, 1.5, 3.0):  # timber frame
+        for sy in (-1, 1):
+            house.box((x, sy * (d / 2 + 0.02), 0.3 + h / 2), (0.16, 0.06, h), "dark_wood")
+    for y in (-3.8, -1.9, 0.0, 1.9, 3.8):
+        for sx in (-1, 1):
+            house.box((sx * (w / 2 + 0.02), y, 0.3 + h / 2), (0.06, 0.16, h), "dark_wood")
+    house.box((0, -d / 2 - 0.03, 0.3 + h - 0.2), (w + 0.05, 0.06, 0.16), "dark_wood")
+    # Shoji panels glow at night.
+    for x in (-2.25, -0.75, 0.75, 2.25):
+        house.box((x, -d / 2 - 0.04, 1.3), (1.2, 0.05, 1.6), "shoji_glow")
+    for sx in (-1, 1):
+        house.box((sx * (w / 2 + 0.04), 1.0, 1.5), (0.05, 1.5, 1.2), "shoji_glow")
+    # Engawa veranda.
+    house.box((0, -d / 2 - 0.5, 0.55), (w, 0.9, 0.1), "wood")
+    # Massive thatched hip roof.
+    hip_roof(house, w, d, 0.3 + h + 0.15, 6, "thatch_dark", overhang=0.7)
+    house.box((0, 0, 0.3 + h + 2.15), (0.5, d * 0.5, 0.3), "jp_roof")
+    house.build()
+
+
+def build_pagoda():
+    pagoda = Part("body", seed=73)
+    pagoda.box((0, 0, 0.25), (3.0, 3.0, 0.5), "granite")
+    z = 0.5
+    size = 2.2
+    for tier in range(3):
+        pagoda.box((0, 0, z + 0.6), (size, size, 1.2), "torii_red" if tier == 0 else "plaster")
+        pagoda.box((0, -size / 2 - 0.02, z + 0.6), (size * 0.5, 0.05, 0.7), "shoji_glow")
+        roof_w = size + 1.2
+        pagoda.box((0, 0, z + 1.3), (roof_w, roof_w, 0.18), "jp_roof")
+        pagoda.cone((0, 0, z + 1.55), roof_w * 0.62, size * 0.35, 0.4, "jp_roof", segments=4,
+                    rot=(0, 0, math.pi / 4))
+        z += 1.75
+        size *= 0.78
+    pagoda.cylinder((0, 0, z + 0.6), 0.06, 1.4, "brass", segments=6)
+    for i in range(5):
+        pagoda.cylinder((0, 0, z + 0.1 + i * 0.22), 0.16, 0.05, "brass", segments=8)
+    pagoda.build()
+
+
+def build_fence_bamboo_jp():
+    """Yotsume-gaki lattice fence: dark posts with tied bamboo grid."""
+    fence = Part("body")
+    for x in (-1.0, 1.0):
+        fence.box((x, 0, 0.6), (0.12, 0.12, 1.2), "dark_wood")
+    for z in (0.3, 0.65, 1.0):
+        fence.cylinder((0, 0, z), 0.03, 2.05, "bamboo", segments=6, rot=(0, math.pi / 2, 0))
+    for x in (-0.66, -0.33, 0.0, 0.33, 0.66):
+        fence.cylinder((x, 0.04, 0.6), 0.025, 1.1, "bamboo_dark", segments=6)
+    fence.build()
+
+
+def build_torii():
+    gate = Part("body")
+    for sx in (-1, 1):
+        gate.cylinder((sx * 2.2, 0, 2.1), 0.2, 4.2, "torii_red", segments=8)
+        gate.cylinder((sx * 2.2, 0, 0.15), 0.26, 0.3, "iron", segments=8)
+    gate.box((0, 0, 3.4), (5.0, 0.24, 0.24), "torii_red")
+    gate.box((0, 0, 4.25), (6.0, 0.36, 0.26), "torii_red")
+    gate.box((0, 0, 4.45), (6.4, 0.42, 0.16), "iron")
+    gate.box((0, 0, 3.85), (0.3, 0.16, 0.7), "torii_red")
+    gate.build()
+
+
+def build_bamboo():
+    grove = Part("body", seed=79)
+    rng = random.Random(79)
+    for i in range(7):
+        a = rng.uniform(0, math.tau)
+        r = rng.uniform(0.0, 0.45)
+        h = rng.uniform(3.0, 4.8)
+        x, y = math.cos(a) * r, math.sin(a) * r
+        grove.cylinder((x, y, h / 2), 0.05, h, "bamboo_dark" if i % 2 else "bamboo", segments=5)
+        for k in range(3):
+            grove.box((x + 0.15, y, h * (0.6 + k * 0.13)), (0.45, 0.08, 0.02), "leaf_light",
+                      rot=(0, -0.4, rng.uniform(0, math.tau)))
+    grove.build()
+
+
+def build_sakura():
+    tree = Part("body", seed=83)
+    tree.cone((0, 0, 1.0), 0.26, 0.16, 2.0, "dark_wood", segments=6, rot=(0.1, 0, 0))
+    tree.cone((0.45, 0, 2.1), 0.1, 0.06, 1.2, "dark_wood", segments=5, rot=(0, 0.8, 0))
+    tree.cone((-0.45, 0.1, 2.1), 0.1, 0.06, 1.2, "dark_wood", segments=5, rot=(0, -0.8, 0))
+    for (x, y, z, r, m) in ((0, 0, 2.9, 1.35, "sakura"), (1.1, 0.2, 2.6, 0.95, "sakura_light"),
+                            (-1.1, -0.2, 2.6, 1.0, "sakura"), (0.2, 0.9, 3.2, 0.85, "sakura_light"),
+                            (-0.2, -0.9, 3.1, 0.85, "sakura")):
+        tree.ico((x, y, z), (r, r, r * 0.75), m, subdiv=1, jitter=0.1)
+    tree.build()
+
+
+def build_pine_japanese():
+    tree = Part("body", seed=89)
+    tree.cone((0, 0, 0.8), 0.24, 0.18, 1.6, "dark_wood", segments=6, rot=(0.25, 0, 0))
+    tree.cone((0.2, 0.5, 2.0), 0.16, 0.1, 1.4, "dark_wood", segments=5, rot=(-0.35, 0.3, 0))
+    for (x, y, z, r) in ((0.5, 0.9, 2.8, 1.2), (-0.8, 0.2, 2.2, 1.0), (0.9, -0.3, 1.9, 0.9), (0.1, 0.6, 3.5, 0.8)):
+        tree.ico((x, y, z), (r, r, r * 0.35), "jp_pine", subdiv=1, jitter=0.06)
+    tree.build()
+
+
 ASSETS = {
     "dog": build_dog, "sheep": build_sheep, "pig": build_pig, "cow": build_cow,
     "chicken": build_chicken, "fox": build_fox, "tree_oak": build_tree_oak,
@@ -505,6 +1011,22 @@ ASSETS = {
     "barn": build_barn, "coop": build_coop, "windmill": build_windmill,
     "haybale": build_haybale, "rock": build_rock, "grass": build_grass,
     "flower": build_flower, "pumpkin": build_pumpkin, "trough": build_trough,
+    # Lanterns.
+    "lantern_classic": build_lantern_classic, "lamp_indian": build_lamp_indian,
+    "lamp_french": build_lamp_french, "toro": build_toro,
+    # Indian village.
+    "cow_zebu": build_cow_zebu, "house_indian": build_house_indian, "well_indian": build_well_indian,
+    "coop_indian": build_coop_indian, "fence_bamboo": build_fence_bamboo, "palm": build_palm,
+    "banyan": build_banyan, "haystack": build_haystack, "cart": build_cart, "shrine": build_shrine,
+    "pot": build_pot,
+    # French countryside.
+    "farmhouse_french": build_farmhouse_french, "windmill_stone": build_windmill_stone,
+    "fence_stone": build_fence_stone, "cypress": build_cypress, "olive": build_olive,
+    "lavender": build_lavender, "barrel": build_barrel,
+    # Japanese village.
+    "minka": build_minka, "pagoda": build_pagoda, "fence_bamboo_jp": build_fence_bamboo_jp,
+    "torii": build_torii, "bamboo": build_bamboo, "sakura": build_sakura,
+    "pine_japanese": build_pine_japanese,
 }
 
 

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,10 @@ struct GameOptions {
     bool mute = false;
     std::uint64_t seed = 0;       // 0 = random
     float timeScale = 1.0f;       // simulation speed multiplier (testing)
+    ThemeId theme = ThemeId::Classic;
+    bool night = false;
+    bool rayTracing = true;       // false = "fast" graphics preset
+    float uiScale = 0.0f;         // 0 = automatic
 };
 
 /// Top-level application: owns every subsystem, runs the fixed-timestep loop and the
@@ -60,6 +65,12 @@ private:
     void dispatchEvents();
 
     void startAttractMode();
+    void buildWorld();
+    void applyMenuChoice(const MenuState& before);
+    void handleTitleInput();
+    GraphicsSettings graphicsSettings() const;
+    float uiScale() const;
+    glm::vec2 tapInUi() const;
     void startDay(int day);
     void setScreen(Screen screen);
     bool automated() const { return options_.benchmarkSeconds > 0.0f || !options_.screenshotPath.empty(); }
@@ -93,6 +104,9 @@ private:
     bool running_ = true;
     bool showStatsDetail_ = false;  // F3
     bool barkQueued_ = false;
+    bool jumpQueued_ = false;
+    MenuState menu_;
+    std::optional<glm::vec2> uiTap_;
     float time_ = 0.0f;
     float attractTimer_ = 0.0f;
     int bestScore_ = 0;
