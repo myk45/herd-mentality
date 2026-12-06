@@ -6,7 +6,7 @@ namespace hm {
 
 /// One-shot sound effects.
 enum class Sfx : std::size_t {
-    Bark, Baa, Moo, Oink, Cluck, FoxYip, Thunder, Chime, DayStart, DayWin, DayLose, Squawk, Jump, Land, Click, Count
+    Bark, Baa, Moo, Oink, Cluck, FoxYip, Thunder, Chime, DayStart, DayWin, DayLose, Squawk, Jump, Land, Click, Fire, Sizzle, Count
 };
 
 /// Continuous loops whose volume is driven by game state.

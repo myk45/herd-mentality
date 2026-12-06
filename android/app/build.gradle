@@ -11,8 +11,8 @@ android {
         applicationId 'com.myk45.herdmentality'
         minSdk 24          // Android 7.0: OpenGL ES 3.0 everywhere
         targetSdk 34
-        versionCode 3
-        versionName '0.1'
+        versionCode 4
+        versionName '0.2'
         externalNativeBuild {
             cmake {
                 arguments '-DANDROID_STL=c++_shared', '-DCMAKE_BUILD_TYPE=Release'

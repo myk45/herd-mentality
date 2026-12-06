@@ -78,6 +78,8 @@ private:
     void spawnAnimals();
     void scoreEvents(EventQueue& events, std::size_t firstNew, float dt);
     void updateWeather(float dt, EventQueue& events);
+    /// Dragon breath: burns free animals in the cone in front of the dog.
+    void applyFire(EventQueue& events);
     void finishDay(bool allHome, EventQueue& events);
 
     const Farm& farm_;

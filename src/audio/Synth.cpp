@@ -522,6 +522,52 @@ std::vector<float> jumpSound() {
     return out;
 }
 
+/// Dragon breath: a cartoon "RAWR" (a growling sawtooth sweeping down, with vibrato and a
+/// vowel-ish filter) over a whoosh of flame and crackles.
+std::vector<float> fireSound() {
+    Random rng(17);
+    const float dur = 1.1f;
+    auto out = buffer(dur);
+    LowPass vowel, whoosh, crackle;
+    float phase = 0.0f;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const float t = static_cast<float>(i) * kDt;
+        // Growl: pitch leaps up then slides down ("rAAWWrr"), rough with fast vibrato.
+        const float pitch = 150.0f + 160.0f * std::exp(-t * 4.0f) - 40.0f * t;
+        phase += pitch * (1.0f + 0.04f * std::sin(kTau * 28.0f * t)) * kDt;
+        const float rough = 1.0f + 0.5f * std::sin(kTau * 55.0f * t);
+        const float growl = vowel.process(sawWave(phase) * rough, 900.0f + 700.0f * std::exp(-t * 3.0f)) *
+                            asr(t, 0.75f, 0.03f, 0.3f);
+        // Whoosh of flame and wood-fire crackles.
+        const float fire = whoosh.process(rng.range(-1.0f, 1.0f), 700.0f + 1500.0f * std::exp(-t * 2.5f)) *
+                           asr(t, dur, 0.02f, 0.45f);
+        const float pop = rng.chance(0.003f) ? rng.range(0.5f, 1.0f) : 0.0f;
+        out[i] = growl * 1.1f + fire * 1.6f + crackle.process(pop, 3500.0f) * 2.5f;
+    }
+    normalize(out, 0.85f);
+    return out;
+}
+
+/// Roasted! A sizzle plus a falling slide-whistle "pfffiuuu" and a little "poof".
+std::vector<float> sizzleSound() {
+    Random rng(23);
+    const float dur = 0.8f;
+    auto out = buffer(dur);
+    LowPass poof;
+    float phase = 0.0f;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const float t = static_cast<float>(i) * kDt;
+        const float sizzle = rng.range(-1.0f, 1.0f) * attackDecay(t, 0.005f, 0.25f) * 0.5f;
+        phase += (1400.0f * std::exp(-t * 2.8f) + 250.0f) * kDt;
+        const float whistle = std::sin(kTau * phase) * asr(t, 0.6f, 0.02f, 0.2f) * 0.45f;
+        const float thump = poof.process(rng.range(-1.0f, 1.0f), 400.0f) * attackDecay(t - 0.55f, 0.005f, 0.08f) *
+                            (t > 0.55f ? 2.0f : 0.0f);
+        out[i] = sizzle + whistle + thump;
+    }
+    normalize(out, 0.6f);
+    return out;
+}
+
 std::vector<float> landSound() {
     Random rng(3);
     const float dur = 0.16f;
@@ -557,6 +603,8 @@ std::vector<float> generate(Sfx sfx) {
         case Sfx::Jump: return jumpSound();
         case Sfx::Land: return landSound();
         case Sfx::Click: return arpeggio({880.0f}, 0.0f, 0.04f, 0.1f, false);
+        case Sfx::Fire: return fireSound();
+        case Sfx::Sizzle: return sizzleSound();
         case Sfx::Count: break;
     }
     return {};

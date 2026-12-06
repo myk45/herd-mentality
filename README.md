@@ -63,6 +63,7 @@ early earns a time bonus, and a perfect day earns a bonus too.
 | Sneak (animals stay calmer) | Ctrl / C | LB |
 | Jump (hop pen fences) | Space | A |
 | Bark (scatters animals, scares the fox) | F / left click | X |
+| Breathe fire (burns animals in front; recharges in 10 s) | G / right click | Y |
 | Orbit camera / zoom | Mouse, Q / E / wheel | Right stick |
 | Pause | Esc | Back |
 | Toggle ray-traced effects | F4 | |
@@ -72,7 +73,7 @@ On the start menu, pick the village, day or night, and graphics quality (Ray-tra
 Fast) with the arrow keys or the mouse.
 
 **Touch (Android):** drag anywhere on the left half to move with a floating joystick, drag
-on the right half to turn the camera, and use the JUMP, BARK and RUN buttons. Tap II to
+on the right half to turn the camera, and use the JUMP, BARK, RUN and FIRE buttons. Tap II to
 pause.
 
 ## Building

@@ -74,6 +74,10 @@ void Hud::onEvents(const EventQueue& events, const GameSession& session, const F
             case GameEventType::FoxGrabbed: banner("THE FOX GRABBED A CHICKEN!", "Catch it!", kRed, 2.5f); break;
             case GameEventType::FoxScared: banner("FOX SCARED OFF", "", kGreen, 1.6f); break;
             case GameEventType::AnimalLost: banner("A CHICKEN WAS LOST...", "", kRed, 2.5f); break;
+            case GameEventType::AnimalBurned:
+                popups_.push_back({std::string("ROASTED!"), farm.terrain().surface(e.position, 2.0f),
+                                   glm::vec4(1.0f, 0.5f, 0.15f, 1.0f), 1.6f});
+                break;
             case GameEventType::DayStarted:
                 banner(std::format("DAY {}", session.config().day),
                        std::format("Pen {} of {} animals before the storm!", session.requiredCount(),
@@ -142,6 +146,16 @@ void Hud::drawStamina(UiRenderer& ui, const GameSession& session) const {
     ui.text(pos + glm::vec2(0.0f, 22.0f), barkReady >= 1.0f ? ready : "BARK", 1.6f,
             barkReady >= 1.0f ? kGold : glm::vec4(1, 1, 1, 0.6f));
     bar(ui, pos + glm::vec2(0.0f, 42.0f), {w, 5.0f}, barkReady, kGold);
+
+    // Dragon breath: a long cooldown, so show the seconds remaining.
+    const glm::vec4 kFire{1.0f, 0.45f, 0.12f, 1.0f};
+    const glm::vec2 firePos{pos.x + w + 40.0f, pos.y + 22.0f};
+    const float fireReady = 1.0f - dog.fireCooldown / dog_tuning::kFireCooldown;
+    const std::string fireLabel = dog.fireCooldown <= 0.0f
+                                      ? (touch_ ? "FIRE READY" : "FIRE READY [G / R-CLICK]")
+                                      : std::format("FIRE {:.0f}s", std::ceil(dog.fireCooldown));
+    ui.text(firePos, fireLabel, 1.6f, dog.fireCooldown <= 0.0f ? kFire : glm::vec4(1, 1, 1, 0.6f));
+    bar(ui, firePos + glm::vec2(0.0f, 20.0f), {150.0f, 5.0f}, fireReady, kFire);
 }
 
 void Hud::drawMinimap(UiRenderer& ui, const GameSession& session, const Farm& farm, const Camera& camera) const {
@@ -335,8 +349,8 @@ void Hud::drawTitle(UiRenderer& ui, float time, int bestScore, const MenuState& 
     const UiRect& last = layout.rows[MenuState::Start];
     ui.rect({cx - 470.0f, last.pos.y + last.size.y + 12.0f}, {940.0f, bestScore > 0 ? 92.0f : 62.0f},
             {0.0f, 0.0f, 0.0f, 0.45f});
-    const char* help = touch ? "Left: move   Drag right: camera   JUMP / BARK / RUN buttons"
-                             : "WASD run  SHIFT sprint  CTRL sneak  SPACE jump  F / CLICK bark  MOUSE camera  F4 RT";
+    const char* help = touch ? "Left: move   Drag right: camera   JUMP / BARK / RUN / FIRE buttons"
+                             : "WASD run  SHIFT sprint  SPACE jump  F/CLICK bark  G/R-CLICK fire  MOUSE camera  F4 RT";
     ui.text({cx, last.pos.y + last.size.y + 22.0f}, help, 1.8f, {1, 1, 1, 0.85f}, Align::Center);
     ui.text({cx, last.pos.y + last.size.y + 46.0f},
             "Herd every animal into its pen before the storm. Hop the pen fences. Beware the fox!", 1.8f,
@@ -421,7 +435,7 @@ void Hud::drawDayResult(UiRenderer& ui, const GameSession& session, int bestScor
         ui.text({pos.x + w - 60.0f, y}, value, 2.2f, color, Align::Right);
         y += 28.0f;
     };
-    if (r.lost > 0) line("Taken by the fox", std::format("{}", r.lost), kRed);
+    if (r.lost > 0) line("Lost to fox or fire", std::format("{}", r.lost), kRed);
     line("Animal points", std::format("{}", r.animalPoints), kWhite);
     if (r.timeBonus > 0) line("Time bonus", std::format("+{}", r.timeBonus), kGold);
     if (r.perfectBonus > 0) line("Perfect bonus", std::format("+{}", r.perfectBonus), kGold);

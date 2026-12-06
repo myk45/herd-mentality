@@ -105,6 +105,7 @@ private:
     bool showStatsDetail_ = false;  // F3
     bool barkQueued_ = false;
     bool jumpQueued_ = false;
+    bool fireQueued_ = false;
     MenuState menu_;
     std::optional<glm::vec2> uiTap_;
     float time_ = 0.0f;

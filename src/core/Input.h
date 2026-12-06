@@ -13,7 +13,7 @@ namespace hm {
 /// Logical actions, so game code never hard-codes keys.
 enum class Action {
     MoveForward, MoveBack, MoveLeft, MoveRight,
-    Sprint, Sneak, Bark, Jump, CameraLeft, CameraRight,
+    Sprint, Sneak, Bark, Jump, Fire, CameraLeft, CameraRight,
     Confirm, Pause, ToggleFullscreen, ToggleStats, ToggleRayTracing, Screenshot,
     Count
 };
@@ -29,7 +29,7 @@ struct TouchButton {
 
 class TouchLayout {
 public:
-    static constexpr int kButtonCount = 4;
+    static constexpr int kButtonCount = 5;
     static std::array<TouchButton, kButtonCount> buttons(float aspect);
     static constexpr float kStickRadius = 0.12f;   // of screen height
     static constexpr float kStickZone = 0.45f;     // left fraction of the screen
@@ -86,6 +86,7 @@ private:
     std::array<bool, static_cast<size_t>(Action::Count)> pressed_{};
     std::array<bool, SDL_NUM_SCANCODES> keys_{};
     bool mouseLeft_ = false;
+    bool mouseRight_ = false;
     glm::vec2 lookDelta_{0.0f};
     float wheel_ = 0.0f;
     bool quit_ = false;
@@ -100,7 +101,7 @@ private:
     bool backgrounded_ = false;
     long long stickFinger_ = -1;
     long long lookFinger_ = -1;
-    std::array<long long, TouchLayout::kButtonCount> buttonFinger_{-1, -1, -1, -1};
+    std::array<long long, TouchLayout::kButtonCount> buttonFinger_{-1, -1, -1, -1, -1};
     glm::vec2 stickOrigin_{0.0f};
     glm::vec2 stick_{0.0f};
 };

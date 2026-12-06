@@ -52,6 +52,13 @@ bool updateDog(Dog& dog, const DogIntent& intent, const CollisionWorld& world, f
 
     dog.barkCooldown = std::max(0.0f, dog.barkCooldown - dt);
     dog.barkTimer = std::max(0.0f, dog.barkTimer - dt);
+    dog.fireCooldown = std::max(0.0f, dog.fireCooldown - dt);
+    dog.fireTimer = std::max(0.0f, dog.fireTimer - dt);
+    if (intent.fire && dog.fireCooldown <= 0.0f) {
+        dog.fireCooldown = kFireCooldown;
+        dog.fireTimer = kFireDuration;
+        events.push_back({GameEventType::DogFire, dog.position});
+    }
     if (intent.bark && dog.barkCooldown <= 0.0f) {
         dog.barkCooldown = kBarkCooldown;
         dog.barkTimer = 0.35f;

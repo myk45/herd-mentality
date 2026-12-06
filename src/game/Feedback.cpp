@@ -64,6 +64,26 @@ void Feedback::handle(const EventQueue& events, const GameSession& session) {
                 audio_.playAt(Sfx::Bark, surface(e.position), 1.0f, 0.06f);
                 barkRing(e.position);
                 break;
+            case GameEventType::DogFire: audio_.playAt(Sfx::Fire, surface(e.position), 1.0f, 0.05f); break;
+            case GameEventType::AnimalBurned: {
+                const glm::vec3 p = surface(e.position, 0.5f);
+                audio_.playAt(Sfx::Sizzle, p, 0.9f, 0.1f);
+                audio_.playAt(traits(e.species).voice, p, 0.7f, 0.25f);
+                burst(p, 22, {0.18f, 0.16f, 0.15f, 0.8f}, 2.5f, 0.35f, 1.6f, -0.5f, 0.6f);  // smoke
+                for (int i = 0; i < 18; ++i) {                                                  // embers
+                    Particle ember;
+                    ember.position = p;
+                    ember.velocity = glm::vec3(rng_.range(-3.0f, 3.0f), rng_.range(2.0f, 6.0f), rng_.range(-3.0f, 3.0f));
+                    ember.color = {1.0f, 0.55f, 0.15f, 1.0f};
+                    ember.size = 0.07f;
+                    ember.life = ember.maxLife = rng_.range(0.6f, 1.3f);
+                    ember.gravity = 6.0f;
+                    ember.glow = 12.0f;
+                    ember.shrink = true;
+                    particles_.emit(ember);
+                }
+                break;
+            }
             case GameEventType::DogJumped: audio_.playAt(Sfx::Jump, surface(e.position), 0.6f, 0.05f); break;
             case GameEventType::DogLanded:
                 audio_.playAt(Sfx::Land, surface(e.position), 0.7f, 0.1f);
@@ -172,6 +192,31 @@ void Feedback::spawnFireflies(float dt, const Camera& camera) {
     }
 }
 
+void Feedback::spawnFlames(float dt, const GameSession& session) {
+    const Dog& dog = session.dog();
+    if (!dog.breathingFire()) return;
+    const glm::vec2 forward = forwardOf(dog.heading);
+    const glm::vec3 dir3{forward.x, 0.0f, forward.y};
+    const glm::vec3 mouth = surface(dog.position + forward * 0.75f, 0.5f + dog.height);
+    const int count = static_cast<int>(dt * 420.0f) + 1;
+    for (int i = 0; i < count; ++i) {
+        Particle flame;
+        const float spread = rng_.range(-dog_tuning::kFireHalfAngle, dog_tuning::kFireHalfAngle) * 0.8f;
+        const glm::vec2 d = forwardOf(dog.heading + spread);
+        const float speed = rng_.range(9.0f, 13.0f);
+        flame.position = mouth + dir3 * rng_.range(0.0f, 0.3f);
+        flame.velocity = glm::vec3(d.x, rng_.range(0.05f, 0.25f), d.y) * speed + glm::vec3(dog.velocity.x, 0.0f, dog.velocity.y);
+        const float heat = rng_.range(0.0f, 1.0f);
+        flame.color = glm::mix(glm::vec4(0.95f, 0.18f, 0.03f, 0.85f), glm::vec4(1.0f, 0.62f, 0.15f, 1.0f), heat);
+        flame.size = rng_.range(0.18f, 0.32f);
+        flame.life = flame.maxLife = dog_tuning::kFireRange / speed * rng_.range(0.75f, 1.0f);
+        flame.gravity = -2.0f;  // hot air rises
+        flame.glow = 2.5f + 4.0f * heat;
+        flame.drag = 0.6f;
+        particles_.emit(flame);
+    }
+}
+
 void Feedback::update(float dt, const GameSession& session, const Camera& camera, bool inGame, bool nightMode) {
     spookVoiceCooldown_ = std::max(0.0f, spookVoiceCooldown_ - dt);
     audio_.setListener(camera.position(), camera.right());
@@ -184,6 +229,7 @@ void Feedback::update(float dt, const GameSession& session, const Camera& camera
     audio_.setLoopVolume(Loop::Birds, nightMode ? 0.0f : 0.22f * calm * (1.0f - session.progress() * 0.6f));
     spawnRain(dt, storm, camera);
     spawnDust(dt, session);
+    spawnFlames(dt, session);
     if (nightMode && storm < 0.5f) spawnFireflies(dt, camera);
 }
 

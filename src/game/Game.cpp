@@ -240,6 +240,7 @@ void Game::handleScreenInput() {
         case Screen::Playing:
             if (input_->pressed(Action::Bark)) barkQueued_ = true;
             if (input_->pressed(Action::Jump)) jumpQueued_ = true;
+            if (input_->pressed(Action::Fire)) fireQueued_ = true;
             if (input_->pressed(Action::Pause)) setScreen(Screen::Paused);
             break;
         case Screen::Paused: {
@@ -279,6 +280,8 @@ DogIntent Game::playerIntent() {
     intent.sneak = input_->held(Action::Sneak);
     intent.bark = barkQueued_;
     intent.jump = jumpQueued_;
+    intent.fire = fireQueued_;
+    fireQueued_ = false;
     barkQueued_ = false;
     jumpQueued_ = false;
     return intent;

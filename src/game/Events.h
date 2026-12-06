@@ -17,6 +17,8 @@ enum class GameEventType {
     AnimalSpooked,
     Bark,
     DogJumped,
+    DogFire,        // dragon breath starts
+    AnimalBurned,
     DogLanded,
     FoxAppeared,
     FoxGrabbed,

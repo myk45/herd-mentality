@@ -14,6 +14,7 @@ struct DogIntent {
     bool sneak = false;
     bool bark = false;
     bool jump = false;
+    bool fire = false;
 };
 
 struct Dog {
@@ -23,6 +24,10 @@ struct Dog {
     float stamina = 1.0f;
     float barkCooldown = 0.0f;
     float barkTimer = 0.0f;  // > 0 while the bark animation plays
+    float fireCooldown = 0.0f;
+    float fireTimer = 0.0f;  // > 0 while breathing fire
+
+    bool breathingFire() const { return fireTimer > 0.0f; }
     float gaitPhase = 0.0f;
     float height = 0.0f;          // above the ground while jumping
     float verticalSpeed = 0.0f;
@@ -44,6 +49,10 @@ inline constexpr float kStaminaRegen = 0.18f;
 inline constexpr float kRecoverThreshold = 0.35f;
 inline constexpr float kBarkCooldown = 1.1f;
 inline constexpr float kBarkRadius = 10.0f;
+inline constexpr float kFireCooldown = 10.0f;
+inline constexpr float kFireDuration = 0.7f;
+inline constexpr float kFireRange = 7.5f;
+inline constexpr float kFireHalfAngle = 0.42f;  // radians either side of the snout
 inline constexpr float kStrideLength = 0.7f;
 inline constexpr float kJumpSpeed = 7.2f;      // apex ~1.2 m
 inline constexpr float kGravity = 22.0f;

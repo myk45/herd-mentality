@@ -85,16 +85,19 @@ void GameSession::update(float dt, const DogIntent& intent, EventQueue& events) 
     elapsed_ += dt;
     const std::size_t firstNew = events.size();
 
+    const bool firedBefore = dog_.breathingFire();
     const bool barked = updateDog(dog_, intent, farm_.collision(), dt, events);
+    const bool fireStarted = dog_.breathingFire() && !firedBefore;
+    if (dog_.breathingFire()) applyFire(events);
     Threats threats;
     threats.dogPosition = dog_.position;
     threats.dogSpeed = glm::length(dog_.velocity);
     threats.dogSneaking = dog_.sneaking;
-    threats.barked = barked;
+    threats.barked = barked || fireStarted;  // a roar of flame spooks everything
     threats.foxVisible = fox_.visible();
     threats.foxPosition = fox_.position;
     herd_.update(animals_, threats, farm_, dt, rng_, events);
-    foxBrain_.update(fox_, animals_, dog_, barked, farm_, dt, config_.foxInterval, rng_, events);
+    foxBrain_.update(fox_, animals_, dog_, barked || fireStarted, farm_, dt, config_.foxInterval, rng_, events);
 
     scoreEvents(events, firstNew, dt);
     updateWeather(dt, events);
@@ -121,6 +124,22 @@ void GameSession::scoreEvents(EventQueue& events, std::size_t firstNew, float dt
         score_ += e.value;
     }
     if (comboTimer_ <= 0.0f) combo_ = 0;
+}
+
+void GameSession::applyFire(EventQueue& events) {
+    using namespace dog_tuning;
+    const glm::vec2 forward = forwardOf(dog_.heading);
+    const float minCos = std::cos(kFireHalfAngle);
+    for (Animal& a : animals_) {
+        if (!a.isFree()) continue;  // penned animals are safe at home
+        const glm::vec2 d = a.position - dog_.position;
+        const float dist = glm::length(d);
+        if (dist > kFireRange + traits(a.species).radius || dist < 1e-3f) continue;
+        if (glm::dot(d / dist, forward) < minCos && dist > 1.0f) continue;
+        a.state = AnimalState::Lost;
+        a.velocity = glm::vec2(0.0f);
+        events.push_back({GameEventType::AnimalBurned, a.position, a.species});
+    }
 }
 
 void GameSession::updateWeather(float dt, EventQueue& events) {

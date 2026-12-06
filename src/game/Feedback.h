@@ -27,6 +27,7 @@ private:
     void spawnRain(float dt, float storm, const Camera& camera);
     void spawnDust(float dt, const GameSession& session);
     void spawnFireflies(float dt, const Camera& camera);
+    void spawnFlames(float dt, const GameSession& session);
     glm::vec3 surface(glm::vec2 p, float lift = 0.0f) const { return farm_.terrain().surface(p, lift); }
 
     AudioEngine& audio_;

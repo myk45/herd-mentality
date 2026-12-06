@@ -261,6 +261,14 @@ void WorldView::submit(const GameSession& session, float time, float storm, floa
             ++i;
         }
     }
+    // Dragon breath lights up everything in front of the dog.
+    if (session.dog().breathingFire()) {
+        const Dog& dog = session.dog();
+        const glm::vec2 ahead = dog.position + forwardOf(dog.heading) * 3.0f;
+        const float flicker = 0.85f + 0.15f * std::sin(time * 40.0f);
+        renderer_.addLight({farm_.terrain().surface(ahead, 1.0f + dog.height), 10.0f,
+                            glm::vec3(4.0f, 1.8f, 0.5f) * flicker});
+    }
     // At night Biscuit's collar lamp lights the way.
     if (nightMode) {
         const Dog& dog = session.dog();

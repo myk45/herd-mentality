@@ -28,6 +28,7 @@ const Binding kBindings[] = {
     {Action::Sneak, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_C}, {SDL_CONTROLLER_BUTTON_LEFTSHOULDER}},
     {Action::Bark, {SDL_SCANCODE_F}, {SDL_CONTROLLER_BUTTON_X}},
     {Action::Jump, {SDL_SCANCODE_SPACE}, {SDL_CONTROLLER_BUTTON_A}},
+    {Action::Fire, {SDL_SCANCODE_G}, {SDL_CONTROLLER_BUTTON_Y}},
     {Action::CameraLeft, {SDL_SCANCODE_Q}, {}},
     {Action::CameraRight, {SDL_SCANCODE_E}, {}},
     {Action::Confirm, {SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER}, {SDL_CONTROLLER_BUTTON_START}},
@@ -63,6 +64,7 @@ std::array<TouchButton, TouchLayout::kButtonCount> TouchLayout::buttons(float as
         {Action::Jump, {right(0.15f), 0.80f}, 0.095f, "JUMP"},
         {Action::Bark, {right(0.37f), 0.86f}, 0.08f, "BARK"},
         {Action::Sprint, {right(0.17f), 0.55f}, 0.07f, "RUN"},
+        {Action::Fire, {right(0.40f), 0.62f}, 0.075f, "FIRE"},
         {Action::Pause, {0.64f, 0.065f}, 0.05f, "II"},  // top bar, clear of the panels
     }};
 }
@@ -151,7 +153,12 @@ void Input::handleEvent(const SDL_Event& event) {
             break;
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP:
-            if (event.button.which == SDL_TOUCH_MOUSEID || event.button.button != SDL_BUTTON_LEFT) break;
+            if (event.button.which == SDL_TOUCH_MOUSEID) break;
+            if (event.button.button == SDL_BUTTON_RIGHT) {
+                mouseRight_ = event.type == SDL_MOUSEBUTTONDOWN;
+                break;
+            }
+            if (event.button.button != SDL_BUTTON_LEFT) break;
             mouseLeft_ = event.type == SDL_MOUSEBUTTONDOWN;
             if (mouseLeft_) {
                 pointer_ = windowNormalized(event.button.x, event.button.y);
@@ -185,6 +192,7 @@ void Input::refreshActions() {
                    });
         }
         if (b.action == Action::Bark) down = down || mouseLeft_;
+        if (b.action == Action::Fire) down = down || mouseRight_;
         for (int i = 0; i < TouchLayout::kButtonCount; ++i) {
             if (touchButtons[static_cast<std::size_t>(i)].action == b.action && buttonFinger_[static_cast<std::size_t>(i)] >= 0) {
                 down = true;
