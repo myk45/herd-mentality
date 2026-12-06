@@ -9,7 +9,7 @@ on a small custom engine. Every 3D asset is modelled procedurally in Blender by 
 script, and every sound and the music are synthesized at startup. The game ships no image
 or audio files.
 
-**New in 2.0:**
+**Features:**
 
 * **Ray-traced lighting.** Screen-space ray-traced water reflections, ray-marched ambient
   occlusion, and ray-marched volumetric light shafts through the shadow map. All of it runs
